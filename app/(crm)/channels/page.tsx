@@ -110,11 +110,11 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
 
               <details>
                 <summary className="cursor-pointer text-sm font-medium text-brand">+ Добавить аккаунт</summary>
-                <form action={saveChannel} className="mt-2 space-y-2">
+                <form action={saveChannel} className="mt-2 space-y-2" autoComplete="off">
                   <input type="hidden" name="type" value={n} />
                   <input name="name" required placeholder={`Название, напр. «${info.title} основной»`} className="input" />
-                  <input name="external_account_id" placeholder={h.account} className="input" />
-                  {h.token !== 'не нужен' && <input name="token" type="password" placeholder={h.token} className="input" autoComplete="off" />}
+                  {n !== 'telegram' && <input name="external_account_id" placeholder={h.account} className="input" autoComplete="off" data-1p-ignore data-lpignore="true" />}
+                  {h.token !== 'не нужен' && <input name="token" type="password" placeholder={h.token} className="input" autoComplete="new-password" data-1p-ignore data-lpignore="true" />}
                   {h.settings && <input name="settings" placeholder={h.settings} className="input font-mono text-xs" />}
                   <button className="btn">Подключить</button>
                 </form>

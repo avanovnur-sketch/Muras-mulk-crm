@@ -71,15 +71,20 @@ export async function saveChannel(formData: FormData) {
   const { me } = await requireStaff()
   if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
   const rawSettings = String(formData.get('settings') ?? '').trim()
+  const type = String(formData.get('type'))
+  let accountId = String(formData.get('external_account_id') ?? '').trim()
+  // Telegram: ID бота берётся из токена; браузер иногда подставляет сюда почту — игнорируем
+  if (type === 'telegram' || accountId.includes('@')) accountId = ''
   const r = await callEdge('save_channel', {
-    type: String(formData.get('type')),
+    type,
     name: String(formData.get('name')),
-    external_account_id: String(formData.get('external_account_id') ?? ''),
+    external_account_id: accountId,
     token: String(formData.get('token') ?? ''),
     settings: rawSettings ? JSON.parse(rawSettings) : {},
   })
   revalidatePath('/channels')
-  if (r.error || r.warning) redirect('/channels?msg=' + encodeURIComponent(r.error ?? r.warning))
+  const err = r.error && /duplicate key|unique constraint/i.test(r.error) ? 'Этот аккаунт уже подключён — он есть в списке ниже' : r.error
+  if (err || r.warning) redirect('/channels?msg=' + encodeURIComponent(err ?? r.warning))
 }
 
 /** Секреты приложений Meta / VK / TikTok — в Vault через серверную функцию */
