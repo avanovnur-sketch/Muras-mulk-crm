@@ -1,0 +1,233 @@
+/**
+ * Supabase Edge Function «crm» — серверная часть, которой нужен полный доступ к базе.
+ * Ключ доступа Supabase передаёт функции сам, поэтому сайту CRM секретный ключ не нужен,
+ * а бот отвечает 24/7, даже когда сайт на бесплатном хостинге «спит».
+ *
+ *   GET/POST /crm/webhooks/<соцсеть>   приём вебхуков всех соцсетей
+ *   POST     /crm/cron                 фоновые задачи (вызывает pg_cron каждые 2 минуты)
+ *   POST     /crm/admin                действия сотрудников, которым нужен полный доступ
+ *
+ * Собирается в один файл: `npm run build:edge` (esbuild) → supabase/functions/crm/dist/index.js
+ */
+import { createClient } from '@supabase/supabase-js'
+import { connectors, isNetwork } from '../../../lib/channels'
+import { telegram } from '../../../lib/channels/telegram'
+import { tiktok } from '../../../lib/channels/tiktok'
+import { youtube } from '../../../lib/channels/youtube'
+import { ingestEvent } from '../../../lib/crm/ingest'
+import { processWebhookEvent } from '../../../lib/crm/process'
+import { loadChannel, sendToConversation } from '../../../lib/crm/send'
+import { supabaseAdmin } from '../../../lib/supabase/admin'
+
+declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
+declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
+
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SECRET = (() => {
+  try { return JSON.parse(Deno.env.get('SUPABASE_SECRET_KEYS') ?? '{}').default } catch { return undefined }
+})() ?? Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const PUBLISHABLE = (() => {
+  try { return JSON.parse(Deno.env.get('SUPABASE_PUBLISHABLE_KEYS') ?? '{}').default } catch { return undefined }
+})() ?? Deno.env.get('SUPABASE_ANON_KEY')!
+const FN_URL = `${SUPABASE_URL}/functions/v1/crm`
+
+// Код коннекторов читает настройки из process.env — заполняем его из Vault
+const g = globalThis as any
+g.process ??= { env: {} }
+g.process.env ??= {}
+Object.assign(g.process.env, { NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL, SUPABASE_SECRET_KEY: SECRET, APP_URL: FN_URL })
+
+let cfgLoadedAt = 0
+async function loadConfig() {
+  if (Date.now() - cfgLoadedAt < 60_000) return
+  const { data } = await (supabaseAdmin() as any).rpc('get_app_config')
+  Object.assign(g.process.env, data ?? {})
+  cfgLoadedAt = Date.now()
+}
+
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...CORS } })
+const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-form-key' }
+const background = (p: Promise<unknown>) => (typeof EdgeRuntime !== 'undefined' ? EdgeRuntime.waitUntil(p) : p)
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS })
+  const parts = new URL(req.url).pathname.split('/').filter(Boolean)
+  const i = parts.indexOf('crm')
+  const [section, arg] = parts.slice(i + 1)
+  try {
+    await loadConfig()
+    if (section === 'webhooks' && arg) return await webhook(req, arg)
+    if (section === 'cron') return await cron(req)
+    if (section === 'admin') return await admin(req)
+    if (section === 'health') return json({ ok: true })
+    return json({ error: 'not found' }, 404)
+  } catch (e) {
+    console.error('[crm]', e)
+    return json({ error: (e as Error).message }, 500)
+  }
+})
+
+// ---------------------------------------------------------------- вебхуки
+async function webhook(req: Request, network: string) {
+  if (!isNetwork(network)) return json({ error: 'unknown network' }, 404)
+  const connector = connectors[network]
+  if (req.method === 'GET') return connector.handshake?.(req, '') ?? new Response('ok')
+
+  const raw = await req.text()
+  const hs = connector.handshake?.(req, raw)
+  if (hs) return hs
+  if (!(await connector.verify(req, raw))) return new Response('bad signature', { status: 401 })
+
+  let payload: any
+  try { payload = raw ? JSON.parse(raw) : {} } catch { payload = Object.fromEntries(new URLSearchParams(raw)) }
+  if (network === 'telegram') payload.__bot = new URL(req.url).searchParams.get('bot')
+
+  const { data, error } = await (supabaseAdmin() as any)
+    .from('webhook_events').insert({ channel_type: network, payload }).select('id').single()
+  if (error) return new Response('db error', { status: 500 })
+  background(processWebhookEvent(data.id, network, payload))
+  return new Response('ok', { status: 200, headers: CORS })
+}
+
+// ---------------------------------------------------------------- фоновые задачи
+async function cron(req: Request) {
+  if (req.headers.get('authorization') !== `Bearer ${g.process.env.CRON_SECRET}`) return json({ error: 'unauthorized' }, 401)
+  const db = supabaseAdmin() as any
+  const report = { webhooks: 0, outbox: 0, polled: 0, errors: [] as string[] }
+
+  const { data: failed } = await db.from('webhook_events').select('id, channel_type, payload')
+    .neq('status', 'done').lt('attempts', 5).lt('received_at', new Date(Date.now() - 60_000).toISOString())
+    .order('received_at').limit(30)
+  for (const w of failed ?? []) { await processWebhookEvent(w.id, w.channel_type, w.payload); report.webhooks++ }
+
+  const { data: queued } = await db.from('outbox').select('*').eq('status', 'pending')
+    .lte('next_try_at', new Date().toISOString()).order('id').limit(30)
+  for (const o of queued ?? []) {
+    await db.from('outbox').update({ status: 'sending' }).eq('id', o.id)
+    const r = await sendToConversation({ conversationId: o.conversation_id, ...o.payload })
+    const attempts = o.attempts + 1
+    await db.from('outbox').update(r.ok ? { status: 'done' } : {
+      status: r.queued || attempts >= 8 ? 'failed' : 'pending', attempts, last_error: r.error,
+      next_try_at: new Date(Date.now() + 2 ** attempts * 60_000).toISOString(),
+    }).eq('id', o.id)
+    report.outbox++
+  }
+
+  // YouTube и TikTok — опрос раз в ~6 минут (каждый третий вызов)
+  if (new Date().getMinutes() % 6 < 2) {
+    const { data: polled } = await db.from('channels').select('id, type').in('type', ['youtube', 'tiktok']).eq('is_active', true)
+    for (const ch of polled ?? []) {
+      try {
+        const { channel, token } = await loadChannel(ch.id)
+        const list = ch.type === 'youtube' ? await youtube.listComments({ channel, token }) : await tiktok.listComments({ channel, token })
+        for (const ev of list) { await ingestEvent(ev); report.polled++ }
+      } catch (e) { report.errors.push(`${ch.type}: ${(e as Error).message}`) }
+    }
+  }
+  return json(report)
+}
+
+// ---------------------------------------------------------------- действия сотрудников
+const SETTINGS_ROLES = ['owner', 'ceo', 'admin']
+const APP_SECRET_NAMES = ['META_APP_SECRET', 'THREADS_APP_SECRET', 'VK_CONFIRMATION_CODE', 'VK_SECRET', 'TIKTOK_APP_SECRET', 'META_GRAPH_VERSION']
+
+async function admin(req: Request) {
+  if (req.method !== 'POST') return json({ error: 'method' }, 405)
+  const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const sb = supabaseAdmin() as any
+  const { data: u } = await sb.auth.getUser(jwt)
+  if (!u?.user) return json({ error: 'Требуется вход' }, 401)
+  const { data: me } = await sb.from('profiles').select('id, role, is_active').eq('id', u.user.id).single()
+  if (!me?.is_active) return json({ error: 'Доступ закрыт' }, 403)
+  // клиент от имени сотрудника — работают его права (RLS)
+  const asUser = createClient(SUPABASE_URL, PUBLISHABLE, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } })
+  const body = await req.json().catch(() => ({}))
+  const isAdmin = SETTINGS_ROLES.includes(me.role)
+  const audit = (action: string, entity: string, entity_id: string | null, details: object = {}) =>
+    sb.from('audit_log').insert({ actor_id: me.id, action, entity, entity_id, details })
+
+  switch (body.action) {
+    case 'send_message': {
+      const { data: conv } = await asUser.from('conversations').select('id, client_id').eq('id', body.conversation_id).single()
+      if (!conv) return json({ error: 'Нет доступа к диалогу' }, 403)
+      if (me.role === 'auditor') return json({ error: 'Только просмотр' }, 403)
+      await sb.from('conversations').update({ bot_active: false }).eq('id', conv.id)
+      const r = await sendToConversation({ conversationId: conv.id, text: String(body.text ?? '').slice(0, 4000), sender: 'staff', staffId: me.id })
+      return json(r)
+    }
+
+    case 'save_channel': {
+      if (!isAdmin) return json({ error: 'Недостаточно прав' }, 403)
+      if (!isNetwork(body.type)) return json({ error: 'Неизвестная соцсеть' }, 400)
+      const token = String(body.token ?? '').trim()
+      let accountId = String(body.external_account_id ?? '').trim()
+      if (body.type === 'telegram' && token && !accountId) accountId = token.split(':')[0]
+      const { data: ch, error } = await sb.from('channels').insert({
+        type: body.type, name: String(body.name), external_account_id: accountId || null, settings: body.settings ?? {},
+      }).select('id').single()
+      if (error) return json({ error: error.message }, 400)
+      if (token) {
+        await sb.rpc('set_channel_secret', { p_channel: ch.id, p_secret: token })
+        if (body.type === 'telegram') {
+          try { await telegram.setWebhook(token, `${FN_URL}/webhooks/telegram?bot=${accountId}`) }
+          catch (e) { return json({ ok: true, warning: `Канал сохранён, но вебхук Telegram не установлен: ${(e as Error).message}` }) }
+        }
+      }
+      await audit('channel.connect', 'channel', ch.id, { type: body.type })
+      return json({ ok: true })
+    }
+
+    case 'set_app_secret': {
+      if (!isAdmin) return json({ error: 'Недостаточно прав' }, 403)
+      if (!APP_SECRET_NAMES.includes(body.name)) return json({ error: 'Нельзя менять' }, 400)
+      await sb.rpc('set_app_secret', { p_name: body.name, p_value: String(body.value ?? '').trim() })
+      cfgLoadedAt = 0
+      await audit('config.set', 'config', body.name)
+      return json({ ok: true })
+    }
+
+    case 'list_staff_auth': {
+      if (!isAdmin) return json({ error: 'Недостаточно прав' }, 403)
+      const { data } = await sb.auth.admin.listUsers({ perPage: 1000 })
+      return json({
+        users: (data?.users ?? []).map((x: any) => ({
+          id: x.id, email: x.email, last: x.last_sign_in_at, mfa: (x.factors ?? []).some((f: any) => f.status === 'verified'),
+        })),
+      })
+    }
+
+    case 'create_staff': {
+      if (!isAdmin) return json({ error: 'Недостаточно прав' }, 403)
+      if (body.role === 'owner' && me.role !== 'owner') return json({ error: 'Роль «Собственник» может выдать только собственник' }, 403)
+      if (String(body.password ?? '').length < 10) return json({ error: 'Пароль — минимум 10 символов' }, 400)
+      const { data, error } = await sb.auth.admin.createUser({
+        email: String(body.email).trim().toLowerCase(), password: String(body.password), email_confirm: true,
+        user_metadata: { full_name: String(body.full_name) },
+      })
+      if (error) return json({ error: error.message }, 400)
+      await sb.from('profiles').update({ role: body.role, full_name: String(body.full_name), phone: body.phone || null }).eq('id', data.user.id)
+      await audit('staff.create', 'profile', data.user.id, { role: body.role })
+      return json({ ok: true })
+    }
+
+    case 'set_staff_active': {
+      if (!isAdmin) return json({ error: 'Недостаточно прав' }, 403)
+      if (body.id === me.id) return json({ error: 'Нельзя заблокировать себя' }, 400)
+      const { data: target } = await sb.from('profiles').select('role').eq('id', body.id).single()
+      if (target?.role === 'owner' && me.role !== 'owner') return json({ error: 'Собственника может блокировать только собственник' }, 403)
+      const active = !!body.active
+      await sb.from('profiles').update({ is_active: active, in_queue: active }).eq('id', body.id)
+      await sb.auth.admin.updateUserById(body.id, { ban_duration: active ? 'none' : '876000h' })
+      if (!active) {
+        const { data: open } = await sb.from('assignments').select('client_id').eq('manager_id', body.id).is('closed_at', null)
+        for (const a of open ?? []) await sb.rpc('assign_next_manager', { p_client: a.client_id, p_method: 'transfer', p_exclude: body.id })
+      }
+      await audit(active ? 'staff.unblock' : 'staff.block', 'profile', body.id)
+      return json({ ok: true })
+    }
+
+    default:
+      return json({ error: 'unknown action' }, 400)
+  }
+}
