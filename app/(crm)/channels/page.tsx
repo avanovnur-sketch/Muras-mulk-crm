@@ -2,6 +2,8 @@ import { redirect } from 'next/navigation'
 import { NETWORK_INFO } from '@/lib/channels'
 import type { Network } from '@/lib/channels/types'
 import { requireStaff, SETTINGS_ROLES } from '@/lib/crm/session'
+import { headers } from 'next/headers'
+import { instagramAuthorizeUrl } from '@/lib/channels/instagram-oauth'
 import { FUNCTIONS_URL } from '@/lib/crm/edge'
 import { deleteChannel, saveAppSecret, saveChannel, toggleChannel } from '../actions'
 import { DeleteButton } from './confirm-delete'
@@ -23,6 +25,8 @@ const HOWTO: Record<Network, { account: string; token: string; settings?: string
 }
 
 const APP_SECRETS: [string, string][] = [
+  ['INSTAGRAM_APP_ID', 'Instagram App ID (для кнопки «Войти через Instagram»)'],
+  ['INSTAGRAM_APP_SECRET', 'Instagram App Secret'],
   ['META_APP_SECRET', 'App Secret приложения Meta (WhatsApp, Instagram, Facebook)'],
   ['THREADS_APP_SECRET', 'App Secret приложения Threads (если отдельное)'],
   ['VK_CONFIRMATION_CODE', 'VK: строка подтверждения Callback API'],
@@ -42,6 +46,10 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
   const isSet = new Set(((status ?? []) as { name: string }[]).map((r) => r.name))
   const cfg = (pub ?? {}) as Record<string, string>
   const base = FUNCTIONS_URL()
+  const h = await headers()
+  const origin = `${h.get('x-forwarded-proto') ?? 'https'}://${h.get('x-forwarded-host') ?? h.get('host')}`
+  const igRedirect = `${origin}/channels/instagram`
+  const igLogin = cfg.INSTAGRAM_APP_ID ? instagramAuthorizeUrl(cfg.INSTAGRAM_APP_ID, igRedirect, me.id) : null
 
   return (
     <div className="space-y-4">
@@ -49,7 +57,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
         <h1 className="text-2xl font-semibold">Соцсети и номера</h1>
         <p className="text-sm text-stone-500">Подключите все аккаунты компании. В каждой соцсети можно добавить несколько аккаунтов или номеров.</p>
       </div>
-      {msg && <div className={`rounded-lg p-3 text-sm ${msg === 'Аккаунт удалён' ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>{msg}</div>}
+      {msg && <div className={`rounded-lg p-3 text-sm ${(msg === 'Аккаунт удалён' || msg.includes('✅')) ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>{msg}</div>}
 
       <section className="card space-y-3">
         <h2 className="font-semibold">Ключи для кабинетов соцсетей</h2>
@@ -115,8 +123,18 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                 </div>
               ))}
 
+              {n === 'instagram' && (
+                <div className="rounded-lg border border-pink-200 bg-pink-50 p-3 text-sm">
+                  {igLogin ? (
+                    <a href={igLogin} className="btn bg-[#E1306C]">Войти через Instagram</a>
+                  ) : (
+                    <span className="text-stone-600">Чтобы появилась кнопка <b>«Войти через Instagram»</b>, впишите Instagram App ID и App Secret в «Секреты приложений» выше.</span>
+                  )}
+                  <div className="mt-1 text-xs text-stone-500">Откроется страница Instagram — войдите в аккаунт компании своим логином и паролем. CRM получит только доступ к сообщениям, пароль остаётся у Instagram. Адрес возврата для настроек приложения Meta: <code>{igRedirect}</code></div>
+                </div>
+              )}
               <details>
-                <summary className="cursor-pointer text-sm font-medium text-brand">+ Добавить аккаунт</summary>
+                <summary className="cursor-pointer text-sm font-medium text-brand">+ Добавить аккаунт {n === 'instagram' ? 'вручную (токен)' : ''}</summary>
                 <form action={saveChannel} className="mt-2 space-y-2" autoComplete="off">
                   <input type="hidden" name="type" value={n} />
                   <input name="name" required placeholder={`Название, напр. «${info.title} основной»`} className="input" />

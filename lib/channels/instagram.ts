@@ -21,7 +21,9 @@ export const instagram: Connector = {
   network: 'instagram',
   caps: { directMessages: true, comments: true, leadForms: true, privateReplyToComment: true },
 
-  verify: (req, raw) => verifyMetaSignature(req, raw),
+  // «Вход через Instagram» подписывает вебхуки секретом Instagram-приложения, «вход через Facebook» — секретом Meta
+  verify: (req, raw) =>
+    (!!process.env.INSTAGRAM_APP_SECRET && verifyMetaSignature(req, raw, process.env.INSTAGRAM_APP_SECRET)) || verifyMetaSignature(req, raw),
   handshake: (req) => metaHandshake(req),
 
   parse(payload: any): InboundEvent[] {

@@ -15,6 +15,7 @@ import { telegram } from '../../../lib/channels/telegram'
 import { tiktok } from '../../../lib/channels/tiktok'
 import { youtube } from '../../../lib/channels/youtube'
 import { whatsapp } from '../../../lib/channels/whatsapp'
+import { instagramConnect, instagramRefresh } from '../../../lib/channels/instagram-oauth'
 import { ingestEvent } from '../../../lib/crm/ingest'
 import { processWebhookEvent } from '../../../lib/crm/process'
 import { loadChannel, sendToConversation } from '../../../lib/crm/send'
@@ -114,6 +115,21 @@ async function cron(req: Request) {
   }
 
   // YouTube и TikTok — опрос раз в ~6 минут (каждый третий вызов)
+  // Токены «Входа через Instagram» живут 60 дней — продлеваем, когда осталось меньше 20
+  if (new Date().getUTCHours() === 3 && new Date().getMinutes() < 2) {
+    const { data: igs } = await db.from('channels').select('id, settings').eq('type', 'instagram').eq('is_active', true)
+    for (const ch of igs ?? []) {
+      if (ch.settings?.api !== 'instagram_login' || !ch.settings?.expires_at) continue
+      if (new Date(ch.settings.expires_at).getTime() - Date.now() > 20 * 86400_000) continue
+      try {
+        const { token } = await loadChannel(ch.id)
+        const r = await instagramRefresh(token)
+        await db.rpc('set_channel_secret', { p_channel: ch.id, p_secret: r.token })
+        await db.from('channels').update({ settings: { ...ch.settings, expires_at: r.expiresAt } }).eq('id', ch.id)
+      } catch (e) { report.errors.push(`instagram refresh: ${(e as Error).message}`) }
+    }
+  }
+
   if (new Date().getMinutes() % 6 < 2) {
     const { data: polled } = await db.from('channels').select('id, type').in('type', ['youtube', 'tiktok']).eq('is_active', true)
     for (const ch of polled ?? []) {
@@ -129,7 +145,7 @@ async function cron(req: Request) {
 
 // ---------------------------------------------------------------- действия сотрудников
 const SETTINGS_ROLES = ['owner', 'ceo', 'admin']
-const APP_SECRET_NAMES = ['META_APP_SECRET', 'THREADS_APP_SECRET', 'VK_CONFIRMATION_CODE', 'VK_SECRET', 'TIKTOK_APP_SECRET', 'META_GRAPH_VERSION']
+const APP_SECRET_NAMES = ['INSTAGRAM_APP_ID', 'INSTAGRAM_APP_SECRET', 'META_APP_SECRET', 'THREADS_APP_SECRET', 'VK_CONFIRMATION_CODE', 'VK_SECRET', 'TIKTOK_APP_SECRET', 'META_GRAPH_VERSION']
 
 async function admin(req: Request) {
   if (req.method !== 'POST') return json({ error: 'method' }, 405)
@@ -174,6 +190,31 @@ async function admin(req: Request) {
         })
         await sb.from('conversations').update({ bot_active: false, last_message_at: new Date().toISOString() }).eq('id', conv.id)
         return json({ ok: true })
+      } catch (e) { return json({ error: (e as Error).message }, 400) }
+    }
+
+    case 'instagram_connect': {
+      if (!isAdmin) return json({ error: 'Недостаточно прав' }, 403)
+      if (!ENV.INSTAGRAM_APP_ID || !ENV.INSTAGRAM_APP_SECRET) return json({ error: 'Сначала укажите App ID и App Secret Instagram на странице «Соцсети»' }, 400)
+      try {
+        const r = await instagramConnect({
+          appId: ENV.INSTAGRAM_APP_ID, appSecret: ENV.INSTAGRAM_APP_SECRET,
+          code: String(body.code ?? ''), redirectUri: String(body.redirect_uri ?? ''), version: ENV.META_GRAPH_VERSION,
+        })
+        const settings = { api: 'instagram_login', username: r.username, expires_at: r.expiresAt }
+        const { data: existing } = await sb.from('channels').select('id').eq('type', 'instagram').eq('external_account_id', r.accountId).maybeSingle()
+        let id = existing?.id
+        if (id) await sb.from('channels').update({ settings, is_active: true }).eq('id', id)
+        else {
+          const { data: ch, error } = await sb.from('channels').insert({
+            type: 'instagram', name: r.username ? `@${r.username}` : 'Instagram', external_account_id: r.accountId, settings,
+          }).select('id').single()
+          if (error) return json({ error: error.message }, 400)
+          id = ch.id
+        }
+        await sb.rpc('set_channel_secret', { p_channel: id, p_secret: r.token })
+        await audit('channel.connect', 'channel', id, { type: 'instagram', via: 'instagram_login', username: r.username })
+        return json({ ok: true, username: r.username })
       } catch (e) { return json({ error: (e as Error).message }, 400) }
     }
 

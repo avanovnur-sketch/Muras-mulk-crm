@@ -52,15 +52,20 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
                   </form>
                 )}
               </div>
-              <form action={updateStaff} className="grid items-end gap-2 text-sm md:grid-cols-8">
+              <form action={updateStaff} className="space-y-3 text-sm">
                 <input type="hidden" name="id" value={s.id} />
-                <label className="md:col-span-2"><span className="label">Роль</span><select name="role" defaultValue={s.role} className="input" disabled={s.role === 'owner' && me.role !== 'owner'}>{(s.role === 'owner' ? (Object.keys(ROLE_TITLES) as Role[]) : roles).map((r) => <option key={r} value={r}>{ROLE_TITLES[r]}</option>)}</select></label>
-                <label><span className="label">Пн–Пт</span><div className="flex gap-1"><input name="wd_from" type="time" defaultValue={ws.mon?.[0] ?? ''} className="input px-1" /><input name="wd_to" type="time" defaultValue={ws.mon?.[1] ?? ''} className="input px-1" /></div></label>
-                <label><span className="label">Сб</span><div className="flex gap-1"><input name="sat_from" type="time" defaultValue={ws.sat?.[0] ?? ''} className="input px-1" /><input name="sat_to" type="time" defaultValue={ws.sat?.[1] ?? ''} className="input px-1" /></div></label>
-                <label><span className="label">Вс</span><div className="flex gap-1"><input name="sun_from" type="time" defaultValue={ws.sun?.[0] ?? ''} className="input px-1" /><input name="sun_to" type="time" defaultValue={ws.sun?.[1] ?? ''} className="input px-1" /></div></label>
-                <label><span className="label">Макс. клиентов</span><input name="max_active_clients" type="number" defaultValue={s.max_active_clients} className="input" /></label>
-                <label className="flex items-center gap-2 pb-2"><input name="in_queue" type="checkbox" defaultChecked={s.in_queue} /> в очереди заявок</label>
-                <button className="btn-ghost justify-center">Сохранить</button>
+                <div className="grid gap-3 md:grid-cols-[minmax(200px,1fr)_auto_auto_auto]">
+                  <label><span className="label">Роль</span><select name="role" defaultValue={s.role} className="input" disabled={s.role === 'owner' && me.role !== 'owner'}>{(s.role === 'owner' ? (Object.keys(ROLE_TITLES) as Role[]) : roles).map((r) => <option key={r} value={r}>{ROLE_TITLES[r]}</option>)}</select></label>
+                  <Shift label="Пн–Пт" from="wd_from" to="wd_to" span={ws.mon} />
+                  <Shift label="Суббота" from="sat_from" to="sat_to" span={ws.sat} />
+                  <Shift label="Воскресенье" from="sun_from" to="sun_to" span={ws.sun} />
+                </div>
+                <div className="flex flex-wrap items-end gap-4">
+                  <label className="w-36"><span className="label">Макс. клиентов</span><input name="max_active_clients" type="number" min={1} defaultValue={s.max_active_clients} className="input" /></label>
+                  <label className="flex items-center gap-2 pb-2"><input name="in_queue" type="checkbox" defaultChecked={s.in_queue} className="h-4 w-4" /> получает новые заявки</label>
+                  <button className="btn-ghost ml-auto">Сохранить</button>
+                </div>
+                <p className="text-xs text-stone-400">Пустое время — выходной. Заявки по очереди получают только менеджеры, онлайн-менеджеры и колл-центр.</p>
               </form>
               <form action={setPermission} className="flex items-center gap-2 text-xs text-stone-600">
                 <input type="hidden" name="id" value={s.id} /><input type="hidden" name="permission" value="export.excel" />
@@ -73,6 +78,19 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
             </div>
           )
         })}
+      </div>
+    </div>
+  )
+}
+
+function Shift({ label, from, to, span }: { label: string; from: string; to: string; span?: [string, string] | null }) {
+  return (
+    <div>
+      <span className="label">{label}</span>
+      <div className="flex items-center gap-1">
+        <input name={from} type="time" defaultValue={span?.[0] ?? ''} className="input w-[7.5rem]" />
+        <span className="text-stone-400">—</span>
+        <input name={to} type="time" defaultValue={span?.[1] ?? ''} className="input w-[7.5rem]" />
       </div>
     </div>
   )
