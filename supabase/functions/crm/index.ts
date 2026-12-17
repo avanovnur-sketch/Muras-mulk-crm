@@ -14,6 +14,7 @@ import { connectors, isNetwork } from '../../../lib/channels'
 import { telegram } from '../../../lib/channels/telegram'
 import { tiktok } from '../../../lib/channels/tiktok'
 import { youtube } from '../../../lib/channels/youtube'
+import { whatsapp } from '../../../lib/channels/whatsapp'
 import { ingestEvent } from '../../../lib/crm/ingest'
 import { processWebhookEvent } from '../../../lib/crm/process'
 import { loadChannel, sendToConversation } from '../../../lib/crm/send'
@@ -153,6 +154,27 @@ async function admin(req: Request) {
       await sb.from('conversations').update({ bot_active: false }).eq('id', conv.id)
       const r = await sendToConversation({ conversationId: conv.id, text: String(body.text ?? '').slice(0, 4000), sender: 'staff', staffId: me.id })
       return json(r)
+    }
+
+    case 'send_template': {
+      // WhatsApp: после 24 часов молчания клиента писать можно только одобренным шаблоном
+      const { data: conv } = await asUser.from('conversations').select('id, client_id, channel_id, channel_type, external_thread_id').eq('id', body.conversation_id).single()
+      if (!conv) return json({ error: 'Нет доступа к диалогу' }, 403)
+      if (conv.channel_type !== 'whatsapp') return json({ error: 'Шаблоны есть только в WhatsApp' }, 400)
+      if (me.role === 'auditor') return json({ error: 'Только просмотр' }, 403)
+      const name = String(body.template ?? '').trim()
+      if (!/^[a-z0-9_]+$/.test(name)) return json({ error: 'Название шаблона — латиница, цифры и _' }, 400)
+      try {
+        const { channel, token } = await loadChannel(conv.channel_id)
+        const params = Array.isArray(body.params) ? body.params.map(String) : []
+        const r = await whatsapp.sendTemplate({ channel, token, to: conv.external_thread_id }, name, String(body.lang || 'ru'), params)
+        await sb.from('messages').insert({
+          conversation_id: conv.id, client_id: conv.client_id, direction: 'out', sender: 'staff', staff_id: me.id,
+          body: `[шаблон ${name}]${params.length ? ' ' + params.join(', ') : ''}`, template_name: name, external_id: r.externalId ?? null, status: 'sent',
+        })
+        await sb.from('conversations').update({ bot_active: false, last_message_at: new Date().toISOString() }).eq('id', conv.id)
+        return json({ ok: true })
+      } catch (e) { return json({ error: (e as Error).message }, 400) }
     }
 
     case 'save_channel': {

@@ -22,6 +22,10 @@ eq('no phone', extractPhone('сколько стоит квартира на 10 
 const kw = [{ word: 'ипотека' }, { word: 'цена' }, { word: 'как купить' }, { word: 'батир' }]
 eq('keywords', matchKeywords('Здравствуйте! Какая цена? Хочу ипотека', kw), ['ипотека', 'цена'])
 eq('kw phrase', matchKeywords('а как купить?', kw), ['как купить'])
+eq('kw падежи', matchKeywords('Здравствуйте, хочу ипотеку. Какую цену дадите?', kw), ['ипотека', 'цена'])
+eq('kw батирди', matchKeywords('Батирди кантип алса болот', kw), ['батир'])
+eq('kw фраза падежи', matchKeywords('Сколько нужно первоначального взноса', [{ word: 'первоначальный взнос' }]), ['первоначальный взнос'])
+eq('kw нет', matchKeywords('Красивое фото!', kw), [])
 eq('lang ky', detectLang('Саламатсызбы, батир канча турат?'), 'ky')
 eq('lang ru', detectLang('Сколько стоит?'), 'ru')
 
@@ -54,6 +58,15 @@ const T = { greeting: 'G', q_consent: 'C', q_name: 'N', q_city: 'CITY', q_phone_
 const base = { lang: 'ru' as const, canRequestContact: false, waLink: 'https://wa.me/996', texts: T }
 let r = botStep({ ...base, step: 'greeting', text: 'привет', phoneKnown: false })
 eq('bot greet', [r.replies.map((x) => x.text), r.nextStep, r.replies[0].buttons?.[0]?.url], [['G'], 'q_phone', 'https://wa.me/996'])
+const T2 = { ...T, q_phone_again: 'AGAIN' }
+r = botStep({ ...base, texts: T2, step: 'q_phone', text: 'а сколько стоит?', phoneKnown: false })
+eq('bot настаивает 1', [r.replies[0]?.text, r.nextStep], ['AGAIN', 'q_phone_2'])
+r = botStep({ ...base, texts: T2, step: 'q_phone_2', text: 'просто скажите цену', phoneKnown: false })
+eq('bot настаивает 2', [r.replies[0]?.text, r.nextStep], ['AGAIN', 'q_phone_3'])
+r = botStep({ ...base, texts: T2, step: 'q_phone_3', text: 'ну?', phoneKnown: false })
+eq('bot потом молчит', [r.replies.length, r.nextStep], [0, 'q_phone_3'])
+r = botStep({ ...base, texts: T2, step: 'q_phone_3', text: 'ладно 0700 11 22 33', phoneKnown: false })
+eq('bot номер после напоминаний', [r.phone?.e164, r.nextStep], ['+996700112233', 'q_consent'])
 r = botStep({ ...base, step: 'q_phone', text: '12345678', phoneKnown: false })
 eq('bot bad phone', [r.replies[0]?.text, r.nextStep], ['BAD', 'q_phone'])
 r = botStep({ ...base, step: 'q_phone', text: '0555123456', phoneKnown: false })

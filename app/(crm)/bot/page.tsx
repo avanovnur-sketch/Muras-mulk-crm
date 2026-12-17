@@ -6,7 +6,7 @@ export const dynamic = 'force-dynamic'
 
 const TITLES: Record<string, string> = {
   greeting: 'Приветствие', comment_reply: 'Ответ под комментарием', comment_reply_link: 'Ответ под комментарием (со ссылкой на WhatsApp)',
-  q_phone_invalid: 'Неверный номер', q_consent: 'Согласие на обработку данных',
+  q_phone_again: 'Повторная просьба оставить номер (если клиент написал без номера)', q_phone_invalid: 'Неверный номер', q_consent: 'Согласие на обработку данных',
   q_name: 'Вопрос: имя', q_city: 'Вопрос: страна и город', q_purchase_city: 'Вопрос: город покупки',
   q_price: 'Вопрос: стоимость', q_down_payment: 'Вопрос: первоначальный взнос', q_employment: 'Вопрос: работа',
   q_term: 'Вопрос: срок ипотеки', q_time: 'Вопрос: удобное время', thanks: 'Завершение', wa_button: 'Кнопка WhatsApp', opt_out: 'Отписка',

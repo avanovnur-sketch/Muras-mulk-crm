@@ -10,10 +10,20 @@ export function detectLang(text?: string, fallback: Lang = 'ru'): Lang {
   return /[а-яё]/i.test(text) ? 'ru' : fallback
 }
 
+const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
+
+/** Основа слова, чтобы ловить падежи: «ипотека» → «ипоте» (ипотеку, ипотеки), «цена» → «цен» */
+function stem(w: string) {
+  if (w.length <= 3 || /^\d+$/.test(w)) return w
+  return w.slice(0, w.length - (w.length >= 6 ? 2 : 1))
+}
+
+/** Ключевые слова в тексте с учётом падежей. Фраза совпадает, если все её слова есть в тексте. */
 export function matchKeywords(text: string | undefined, words: { word: string }[]): string[] {
   if (!text) return []
-  const t = ' ' + text.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ') + ' '
-  return [...new Set(words.map((w) => w.word.toLowerCase()).filter((w) => t.includes(' ' + w + ' ') || t.includes(' ' + w)))]
+  const tokens = norm(text).split(' ')
+  const has = (w: string) => { const s = stem(w); return tokens.some((t) => t.startsWith(s)) }
+  return [...new Set(words.map((w) => w.word.toLowerCase()).filter((kw) => norm(kw).split(' ').every(has)))]
 }
 
 /** Порядок вопросов анкеты (п.8 ТЗ) */
@@ -21,7 +31,7 @@ export const QUESTIONS = [
   'q_name', 'q_city', 'q_purchase_city', 'q_price',
   'q_down_payment', 'q_employment', 'q_term', 'q_time',
 ] as const
-type Step = 'greeting' | 'q_phone' | 'q_consent' | (typeof QUESTIONS)[number] | 'done'
+type Step = 'greeting' | 'q_phone' | 'q_phone_2' | 'q_phone_3' | 'q_consent' | (typeof QUESTIONS)[number] | 'done'
 
 export interface BotInput {
   step: Step
@@ -126,10 +136,14 @@ export function botStep(input: BotInput): BotOutput {
       else { say('greeting', phoneButtons()); out.nextStep = 'q_phone' }
       break
     }
-    case 'q_phone': {
+    case 'q_phone':
+    case 'q_phone_2':
+    case 'q_phone_3': {
       if (phoneKnown) { say('q_consent'); out.nextStep = 'q_consent' }
       else if (looksLikePhoneAttempt(text)) say('q_phone_invalid', phoneButtons())
-      // иначе молчим — сообщение увидит менеджер, бот не спамит
+      // Номер обязателен: бот вежливо просит ещё 2 раза, дальше молчит — подключается менеджер
+      else if (step === 'q_phone') { say('q_phone_again', phoneButtons()); out.nextStep = 'q_phone_2' }
+      else if (step === 'q_phone_2') { say('q_phone_again', phoneButtons()); out.nextStep = 'q_phone_3' }
       break
     }
     case 'q_consent': {

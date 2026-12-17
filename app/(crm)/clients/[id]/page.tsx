@@ -3,7 +3,7 @@ import { NETWORK_INFO } from '@/lib/channels'
 import type { Network } from '@/lib/channels/types'
 import { fmtDate, fullName } from '@/lib/crm/format'
 import { requireStaff, SEES_ALL } from '@/lib/crm/session'
-import { addComment, addContract, addPayment, sendMessage, transferClient, updateClient } from '../../actions'
+import { addComment, addContract, addPayment, sendMessage, sendTemplate, transferClient, updateClient } from '../../actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -32,6 +32,8 @@ export default async function ClientCard({ params, searchParams }: { params: Pro
     supabase.from('contracts').select('id, number, amount, currency, signed_at, payments(amount, currency, paid_at, is_first)').eq('client_id', id).order('signed_at'),
   ])
   const today = new Date(Date.now() + 6 * 3.6e6).toISOString().slice(0, 10)
+  const { data: tplSetting } = await supabase.from('settings').select('value').eq('key', 'wa_welcome_template').maybeSingle()
+  const waWindowClosed = !c.last_inbound_at || Date.now() - new Date(c.last_inbound_at).getTime() > 24 * 3.6e6
 
   const canTransfer = SEES_ALL.includes(me.role) && me.role !== 'auditor' && me.role !== 'marketer'
   const readOnly = me.role === 'auditor'
@@ -92,6 +94,20 @@ export default async function ClientCard({ params, searchParams }: { params: Pro
                     <input name="text" className="input" placeholder={`Ответить в ${n?.title}…`} autoComplete="off" />
                     <button className="btn">Отправить</button>
                   </form>
+                )}
+                {!isComments && !readOnly && cv.channel_type === 'whatsapp' && (
+                  <details className="mt-2" open={waWindowClosed}>
+                    <summary className="cursor-pointer text-xs text-stone-500">
+                      {waWindowClosed ? '⚠️ Клиент молчит больше 24 часов — в WhatsApp можно отправить только шаблон' : 'Отправить шаблон WhatsApp'}
+                    </summary>
+                    <form action={sendTemplate} className="mt-2 grid gap-2 sm:grid-cols-[1fr_90px_1fr_auto]">
+                      <input type="hidden" name="conversation_id" value={cv.id} />
+                      <input name="template" required defaultValue={String(tplSetting?.value ?? '')} placeholder="название шаблона" className="input" />
+                      <select name="lang" className="input" defaultValue="ru"><option value="ru">ru</option><option value="ky">ky</option><option value="en">en</option></select>
+                      <input name="params" placeholder="параметры через ;" className="input" />
+                      <button className="btn-ghost">Отправить шаблон</button>
+                    </form>
+                  </details>
                 )}
               </div>
             )

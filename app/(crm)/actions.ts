@@ -230,3 +230,17 @@ export async function deleteChannel(formData: FormData) {
   revalidatePath('/channels')
   redirect('/channels?msg=' + encodeURIComponent(error ? error.message : 'Аккаунт удалён'))
 }
+
+/** WhatsApp: отправить одобренный шаблон (нужно, если клиент молчит больше 24 часов) */
+export async function sendTemplate(formData: FormData) {
+  const { supabase } = await requireStaff()
+  const conversationId = String(formData.get('conversation_id'))
+  const { data: conv } = await supabase.from('conversations').select('client_id').eq('id', conversationId).single()
+  if (!conv) throw new Error('Нет доступа к диалогу')
+  const params = String(formData.get('params') ?? '').split(';').map((x) => x.trim()).filter(Boolean)
+  const r = await callEdge('send_template', {
+    conversation_id: conversationId, template: String(formData.get('template') ?? ''), lang: String(formData.get('lang') ?? 'ru'), params,
+  })
+  revalidatePath(`/clients/${conv.client_id}`)
+  if (r.error) redirect(`/clients/${conv.client_id}?err=${encodeURIComponent(r.error)}`)
+}
