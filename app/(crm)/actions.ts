@@ -221,3 +221,12 @@ export async function saveSetting(formData: FormData) {
   await supabase.from('settings').upsert({ key, value, updated_at: new Date().toISOString() })
   revalidatePath('/bot')
 }
+
+/** Удалить подключённый аккаунт соцсети вместе с токеном (переписка и клиенты остаются) */
+export async function deleteChannel(formData: FormData) {
+  const { supabase, me } = await requireStaff()
+  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  const { error } = await supabase.rpc('delete_channel', { p_channel: String(formData.get('id')) })
+  revalidatePath('/channels')
+  redirect('/channels?msg=' + encodeURIComponent(error ? error.message : 'Аккаунт удалён'))
+}

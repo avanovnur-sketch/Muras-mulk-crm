@@ -3,7 +3,8 @@ import { NETWORK_INFO } from '@/lib/channels'
 import type { Network } from '@/lib/channels/types'
 import { requireStaff, SETTINGS_ROLES } from '@/lib/crm/session'
 import { FUNCTIONS_URL } from '@/lib/crm/edge'
-import { saveAppSecret, saveChannel, toggleChannel } from '../actions'
+import { deleteChannel, saveAppSecret, saveChannel, toggleChannel } from '../actions'
+import { DeleteButton } from './confirm-delete'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,7 +49,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
         <h1 className="text-2xl font-semibold">Соцсети и номера</h1>
         <p className="text-sm text-stone-500">Подключите все аккаунты компании. В каждой соцсети можно добавить несколько аккаунтов или номеров.</p>
       </div>
-      {msg && <div className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{msg}</div>}
+      {msg && <div className={`rounded-lg p-3 text-sm ${msg === 'Аккаунт удалён' ? 'bg-green-50 text-green-800' : 'bg-amber-50 text-amber-900'}`}>{msg}</div>}
 
       <section className="card space-y-3">
         <h2 className="font-semibold">Ключи для кабинетов соцсетей</h2>
@@ -100,11 +101,17 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                     <div className="font-medium">{c.name}</div>
                     <div className="text-xs text-stone-500">ID: {c.external_account_id ?? '—'} · токен {c.vault_secret_id ? 'сохранён 🔒' : 'не задан'}</div>
                   </div>
-                  <form action={toggleChannel}>
-                    <input type="hidden" name="id" value={c.id} />
-                    <input type="hidden" name="active" value={String(!c.is_active)} />
-                    <button className="btn-ghost text-xs">{c.is_active ? 'Отключить' : 'Включить'}</button>
-                  </form>
+                  <div className="flex gap-1">
+                    <form action={toggleChannel}>
+                      <input type="hidden" name="id" value={c.id} />
+                      <input type="hidden" name="active" value={String(!c.is_active)} />
+                      <button className="btn-ghost text-xs">{c.is_active ? 'Отключить' : 'Включить'}</button>
+                    </form>
+                    <form action={deleteChannel}>
+                      <input type="hidden" name="id" value={c.id} />
+                      <DeleteButton name={c.name} />
+                    </form>
+                  </div>
                 </div>
               ))}
 
