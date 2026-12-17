@@ -1,12 +1,8 @@
 'use server'
 import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
-import { connectors } from '@/lib/channels'
-import { telegram } from '@/lib/channels/telegram'
-import type { Network } from '@/lib/channels/types'
-import { sendToConversation } from '@/lib/crm/send'
+import { callEdge } from '@/lib/crm/edge'
 import { requireStaff, SETTINGS_ROLES } from '@/lib/crm/session'
-import { supabaseAdmin } from '@/lib/supabase/admin'
 
 export async function signOut() {
   const { supabase } = await requireStaff()
@@ -16,16 +12,14 @@ export async function signOut() {
 
 /** Ответ менеджера клиенту в любой соцсети */
 export async function sendMessage(formData: FormData) {
-  const { supabase, me } = await requireStaff()
+  const { supabase } = await requireStaff()
   const conversationId = String(formData.get('conversation_id'))
   const text = String(formData.get('text') ?? '').trim()
   if (!text) return
-  // проверка прав: диалог должен быть виден сотруднику (RLS)
   const { data: conv } = await supabase.from('conversations').select('id, client_id').eq('id', conversationId).single()
   if (!conv) throw new Error('Нет доступа к диалогу')
-  // менеджер взял диалог — бот замолкает
-  await (supabaseAdmin() as any).from('conversations').update({ bot_active: false }).eq('id', conversationId)
-  const r = await sendToConversation({ conversationId, text, sender: 'staff', staffId: me.id })
+  // отправку делает серверная функция; там же бот замолкает — менеджер взял диалог
+  const r = await callEdge('send_message', { conversation_id: conversationId, text })
   revalidatePath(`/clients/${conv.client_id}`)
   if (!r.ok) redirect(`/clients/${conv.client_id}?err=${encodeURIComponent(r.error ?? 'Ошибка отправки')}`)
 }
@@ -72,33 +66,29 @@ export async function transferClient(formData: FormData) {
   revalidatePath(`/clients/${id}`)
 }
 
-/** Подключение аккаунта соцсети. Токен уходит в зашифрованное хранилище Vault. */
+/** Подключение аккаунта соцсети. Токен уходит в зашифрованное хранилище Vault через серверную функцию. */
 export async function saveChannel(formData: FormData) {
-  const { supabase, me } = await requireStaff()
+  const { me } = await requireStaff()
   if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
-  const type = String(formData.get('type')) as Network
-  if (!(type in connectors)) throw new Error('Неизвестная соцсеть')
-  const token = String(formData.get('token') ?? '').trim()
-  let settings: Record<string, unknown> = {}
   const rawSettings = String(formData.get('settings') ?? '').trim()
-  if (rawSettings) settings = JSON.parse(rawSettings)
-  let accountId = String(formData.get('external_account_id') ?? '').trim()
-  // Telegram: id бота — часть токена до двоеточия
-  if (type === 'telegram' && token && !accountId) accountId = token.split(':')[0]
-
-  const { data: ch, error } = await supabase.from('channels').insert({
-    type, name: String(formData.get('name')), external_account_id: accountId || null, settings,
-  }).select('id').single()
-  if (error) throw new Error(error.message)
-
-  if (token) {
-    await (supabaseAdmin() as any).rpc('set_channel_secret', { p_channel: ch.id, p_secret: token })
-    if (type === 'telegram' && process.env.APP_URL) {
-      await telegram.setWebhook(token, `${process.env.APP_URL}/api/webhooks/telegram?bot=${accountId}`)
-    }
-  }
-  await (supabaseAdmin() as any).from('audit_log').insert({ actor_id: me.id, action: 'channel.connect', entity: 'channel', entity_id: ch.id, details: { type } })
+  const r = await callEdge('save_channel', {
+    type: String(formData.get('type')),
+    name: String(formData.get('name')),
+    external_account_id: String(formData.get('external_account_id') ?? ''),
+    token: String(formData.get('token') ?? ''),
+    settings: rawSettings ? JSON.parse(rawSettings) : {},
+  })
   revalidatePath('/channels')
+  if (r.error || r.warning) redirect('/channels?msg=' + encodeURIComponent(r.error ?? r.warning))
+}
+
+/** Секреты приложений Meta / VK / TikTok — в Vault через серверную функцию */
+export async function saveAppSecret(formData: FormData) {
+  const { me } = await requireStaff()
+  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  const r = await callEdge('set_app_secret', { name: String(formData.get('name')), value: String(formData.get('value') ?? '') })
+  revalidatePath('/channels')
+  if (r.error) redirect('/channels?msg=' + encodeURIComponent(r.error))
 }
 
 export async function toggleChannel(formData: FormData) {

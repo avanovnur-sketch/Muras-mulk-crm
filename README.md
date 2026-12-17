@@ -7,14 +7,21 @@
 ## Как устроено
 
 ```
-Соцсеть → /api/webhooks/<сеть> → webhook_events (сохранили, ответили 200)
-        → коннектор переводит в общий формат InboundEvent
-        → ingest: карточка (склейка по аккаунту и телефону) → лид → переписка
-        → чат-бот (RU/KG) / ответ на комментарий
-        → номер получен → этап «Получен номер» → менеджер по очереди
-База каждую минуту: sla_check() — 5 мин напоминание, 15 мин руководителю + передача
-/api/cron: повтор вебхуков и исходящих при сбоях API, опрос YouTube и TikTok
+Соцсети ──► Supabase Edge Function «crm»  /functions/v1/crm/webhooks/<сеть>
+              │  сохраняет вебхук → ответ 200 → обработка в фоне
+              │  карточка (склейка по аккаунту и телефону) → лид → переписка → бот RU/KG
+              │  номер получен → этап «Получен номер» → менеджер по очереди
+              ▼
+         Supabase Postgres (RLS, Vault, pg_cron)
+              ▲  каждую минуту sla_check(): 5 мин напоминание, 15 мин руководителю + передача
+              │  каждые 2 мин pg_cron → /crm/cron: повтор вебхуков и исходящих, опрос YouTube/TikTok
+              │
+Сайт CRM (Next.js на Render) — только публичный ключ + вход сотрудника;
+действия с полным доступом (отправка сообщений, сотрудники, подключение соцсетей) → /crm/admin
 ```
+
+Бот и приём заявок работают в Supabase круглосуточно, даже когда бесплатный Render «спит».
+Секретный ключ Supabase сайту не нужен; токены соцсетей и секреты приложений лежат в Supabase Vault.
 
 | Папка | Что внутри |
 |---|---|
@@ -22,22 +29,20 @@
 | `lib/crm/ingest.ts` | Обработка любого входящего события |
 | `lib/crm/bot.ts` | Сценарий бота и анкета квалификации |
 | `lib/crm/phone.ts` | Номера KG/RU/KZ и других стран → формат +996… |
-| `app/(crm)/` | Экраны: панель, клиенты, карточка, воронка, соцсети, бот |
-| `supabase/migrations/` | Структура базы, права доступа, логика распределения |
+| `supabase/functions/crm/` | Серверная функция: вебхуки, фоновые задачи, админ-действия |
+| `app/(crm)/` | Экраны CRM |
+| `supabase/migrations/` | Структура базы, права доступа, логика |
 | `tests/` | Проверки коннекторов, номеров и бота (`npx tsx tests/parsers.test.ts`) |
 
-## Запуск
+## Размещение
 
-1. `npm install`
-2. Скопировать `.env.example` в `.env.local` и заполнить. `SUPABASE_SECRET_KEY` — в Supabase: Project Settings → API Keys.
-3. `npm run dev` → http://localhost:3000
-4. Первый сотрудник: Supabase → Authentication → Add user. Затем сделать его собственником:
-   ```sql
-   update profiles set role = 'owner' where id = (select id from auth.users where email = 'почта@...');
-   ```
-5. В Supabase → Authentication → Sign In / Providers отключить «Allow new users to sign up»: сотрудников добавляет только администратор.
-6. Разместить (Vercel или Render), указать `APP_URL`, настроить вызов `/api/cron` каждые 2–5 минут с заголовком `Authorization: Bearer CRON_SECRET`.
-7. В CRM → «Соцсети» подключить аккаунты и прописать адреса вебхуков в кабинетах соцсетей.
+- **Сайт:** Render, Node, `npm ci && npm run build` / `npm start`. Переменные: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `NODE_VERSION=22`.
+- **Функция:** `npm run prepare:edge` → загрузить `supabase/functions/crm/src` (`supabase functions deploy crm --no-verify-jwt`).
+- **Первый сотрудник:** Supabase → Authentication → Add user, затем
+  `update profiles set role = 'owner' where id = (select id from auth.users where email = '…');`
+- Supabase → Authentication → отключить «Allow new users to sign up».
+- Адреса вебхуков и ключи для кабинетов соцсетей — в CRM на странице «Соцсети».
+- Локально: `npm install`, `.env.example` → `.env.local`, `npm run dev`.
 
 ## Экраны
 

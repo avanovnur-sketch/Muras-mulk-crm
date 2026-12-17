@@ -7,7 +7,7 @@
  *   POST     /crm/cron                 фоновые задачи (вызывает pg_cron каждые 2 минуты)
  *   POST     /crm/admin                действия сотрудников, которым нужен полный доступ
  *
- * Собирается в один файл: `npm run build:edge` (esbuild) → supabase/functions/crm/dist/index.js
+ * Загрузка: `node scripts/prepare-edge-src.mjs` → supabase/functions/crm/src (импорты .ts и npm:), затем deploy.
  */
 import { createClient } from '@supabase/supabase-js'
 import { connectors, isNetwork } from '../../../lib/channels'
@@ -19,7 +19,6 @@ import { processWebhookEvent } from '../../../lib/crm/process'
 import { loadChannel, sendToConversation } from '../../../lib/crm/send'
 import { supabaseAdmin } from '../../../lib/supabase/admin'
 
-declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void }
 declare const EdgeRuntime: { waitUntil(p: Promise<unknown>): void } | undefined
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
@@ -31,17 +30,16 @@ const PUBLISHABLE = (() => {
 })() ?? Deno.env.get('SUPABASE_ANON_KEY')!
 const FN_URL = `${SUPABASE_URL}/functions/v1/crm`
 
-// Код коннекторов читает настройки из process.env — заполняем его из Vault
-const g = globalThis as any
-g.process ??= { env: {} }
-g.process.env ??= {}
-Object.assign(g.process.env, { NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL, SUPABASE_SECRET_KEY: SECRET, APP_URL: FN_URL })
+// Код коннекторов читает настройки из process.env. В Supabase настоящий process.env только для чтения,
+// поэтому подменяем process своим объектом (это делает шапка, которую добавляет scripts/prepare-edge-src.mjs)
+const ENV: Record<string, string | undefined> = (globalThis as any).process.env
+Object.assign(ENV, { NEXT_PUBLIC_SUPABASE_URL: SUPABASE_URL, SUPABASE_SECRET_KEY: SECRET, APP_URL: FN_URL })
 
 let cfgLoadedAt = 0
 async function loadConfig() {
   if (Date.now() - cfgLoadedAt < 60_000) return
   const { data } = await (supabaseAdmin() as any).rpc('get_app_config')
-  Object.assign(g.process.env, data ?? {})
+  Object.assign(ENV, data ?? {})
   cfgLoadedAt = Date.now()
 }
 
@@ -92,7 +90,7 @@ async function webhook(req: Request, network: string) {
 
 // ---------------------------------------------------------------- фоновые задачи
 async function cron(req: Request) {
-  if (req.headers.get('authorization') !== `Bearer ${g.process.env.CRON_SECRET}`) return json({ error: 'unauthorized' }, 401)
+  if (req.headers.get('authorization') !== `Bearer ${ENV.CRON_SECRET}`) return json({ error: 'unauthorized' }, 401)
   const db = supabaseAdmin() as any
   const report = { webhooks: 0, outbox: 0, polled: 0, errors: [] as string[] }
 

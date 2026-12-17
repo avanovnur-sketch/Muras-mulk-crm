@@ -361,7 +361,7 @@ create table bot_keywords (
 );
 
 create table bot_texts (
-  key text not null,           -- greeting / ask_phone / ask_city / thanks / comment_reply ...
+  key text not null,           -- greeting / q_phone / q_city / thanks / comment_reply ...
   lang lang_code not null,
   body text not null,
   updated_by uuid references profiles(id),

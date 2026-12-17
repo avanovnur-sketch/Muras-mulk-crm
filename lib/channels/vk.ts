@@ -9,7 +9,9 @@ import { ChannelError } from './types'
 const V = '5.199'
 
 async function vk(token: string, method: string, params: Record<string, string | number>) {
-  const body = new URLSearchParams({ ...Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])), access_token: token, v: V })
+  const body = new URLSearchParams(Object.fromEntries(Object.entries(params).map(([k, v]) => [k, String(v)])))
+  body.set('access_token', token)
+  body.set('v', V)
   const res = await fetch(`https://api.vk.com/method/${method}`, { method: 'POST', body })
   const j = await res.json().catch(() => ({}))
   if (j.error) throw new ChannelError(`VK: ${j.error.error_msg}`, [6, 10].includes(j.error.error_code))

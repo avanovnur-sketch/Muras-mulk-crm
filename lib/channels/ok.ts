@@ -31,9 +31,12 @@ export const ok: Connector = {
   },
 
   async sendText(ctx, text) {
-    const res = await fetch(`https://api.ok.ru/graph/me/messages/${ctx.threadId ?? ctx.to}?access_token=${encodeURIComponent(ctx.token)}`, {
+    const chat = ctx.threadId ?? ctx.to
+    const url = new URL(`https://api.ok.ru/graph/me/messages/${chat}`)
+    url.searchParams.set('access_token', ctx.token)
+    const res = await fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json;charset=utf-8' },
-      body: JSON.stringify({ recipient: { chat_id: ctx.threadId ?? ctx.to }, message: { text } }),
+      body: JSON.stringify({ recipient: { chat_id: chat }, message: { text } }),
     })
     const j = await res.json().catch(() => ({}))
     if (!res.ok || j.error_code) throw new ChannelError(`OK: ${j.error_msg ?? res.status}`, res.status >= 500)

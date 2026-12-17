@@ -1,7 +1,6 @@
 import ExcelJS from 'exceljs'
 import { NETWORK_INFO } from '@/lib/channels'
 import type { Network } from '@/lib/channels/types'
-import { supabaseAdmin } from '@/lib/supabase/admin'
 import { supabaseServer } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
@@ -16,7 +15,7 @@ export async function GET(req: Request) {
   const uid = claims?.claims?.sub
   if (!uid) return new Response('unauthorized', { status: 401 })
   const { data: me } = await supabase.from('profiles').select('role, is_active').eq('id', uid).single()
-  const { data: override } = await (supabaseAdmin() as any).from('permission_overrides').select('allowed').eq('user_id', uid).eq('permission', 'export.excel').maybeSingle()
+  const { data: override } = await supabase.from('permission_overrides').select('allowed').eq('user_id', uid).eq('permission', 'export.excel').maybeSingle()
   const allowed = override ? override.allowed : EXPORT_ROLES.includes(me?.role)
   if (!me?.is_active || !allowed) return new Response('Недостаточно прав для выгрузки', { status: 403 })
 
@@ -59,7 +58,7 @@ export async function GET(req: Request) {
   ws.getColumn('next').numFmt = 'dd.mm.yyyy hh:mm'
   ws.autoFilter = { from: 'A1', to: 'Q1' }
 
-  await (supabaseAdmin() as any).from('audit_log').insert({
+  await supabase.from('audit_log').insert({
     actor_id: uid, action: 'export.excel', entity: 'clients', details: { rows: rows?.length ?? 0, filters: Object.fromEntries(sp) },
     ip: req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || null,
   })

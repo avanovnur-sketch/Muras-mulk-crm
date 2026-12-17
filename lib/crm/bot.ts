@@ -18,10 +18,10 @@ export function matchKeywords(text: string | undefined, words: { word: string }[
 
 /** Порядок вопросов анкеты (п.8 ТЗ) */
 export const QUESTIONS = [
-  'ask_name', 'ask_city', 'ask_purchase_city', 'ask_price',
-  'ask_down_payment', 'ask_employment', 'ask_term', 'ask_time',
+  'q_name', 'q_city', 'q_purchase_city', 'q_price',
+  'q_down_payment', 'q_employment', 'q_term', 'q_time',
 ] as const
-type Step = 'greeting' | 'ask_phone' | 'ask_consent' | (typeof QUESTIONS)[number] | 'done'
+type Step = 'greeting' | 'q_phone' | 'q_consent' | (typeof QUESTIONS)[number] | 'done'
 
 export interface BotInput {
   step: Step
@@ -63,29 +63,29 @@ function num(text?: string): number | undefined {
 function answerToPatch(step: Step, text: string): Record<string, unknown> {
   const t = text.trim()
   switch (step) {
-    case 'ask_name': {
+    case 'q_name': {
       const [first, ...rest] = t.split(/\s+/)
       return { first_name: first?.slice(0, 60), last_name: rest.join(' ').slice(0, 60) || null }
     }
-    case 'ask_city': {
+    case 'q_city': {
       const parts = t.split(/[,/]/).map((s) => s.trim()).filter(Boolean)
       return parts.length > 1 ? { country: parts[0], city: parts[1] } : { city: t }
     }
-    case 'ask_purchase_city': return { purchase_city: t }
-    case 'ask_price': return { est_price: num(t) ?? null, needs: t }
-    case 'ask_down_payment': {
+    case 'q_purchase_city': return { purchase_city: t }
+    case 'q_price': return { est_price: num(t) ?? null, needs: t }
+    case 'q_down_payment': {
       const has = NO.test(t) ? false : (YES.test(t) || !!num(t))
       return { has_down_payment: has, down_payment_amount: has ? num(t) ?? null : null }
     }
-    case 'ask_employment': {
+    case 'q_employment': {
       const e = /неофиц|расмий эмес|серый|без оформ/i.test(t) ? 'unofficial'
         : /ип|самозан|бизнес|өз иш/i.test(t) ? 'self_employed'
         : /офиц|расмий|официально/i.test(t) ? 'official'
         : /не работ|иштебейм/i.test(t) ? 'none' : null
       return e ? { employment: e } : {}
     }
-    case 'ask_term': { const n = num(t); return n && n <= 30 ? { mortgage_term_years: Math.round(n) } : {} }
-    case 'ask_time': return { preferred_call_time: t }
+    case 'q_term': { const n = num(t); return n && n <= 30 ? { mortgage_term_years: Math.round(n) } : {} }
+    case 'q_time': return { preferred_call_time: t }
     default: return {}
   }
 }
@@ -114,7 +114,7 @@ export function botStep(input: BotInput): BotOutput {
   }
 
   const askNextQuestion = (from: Step) => {
-    const idx = from === 'ask_consent' ? -1 : QUESTIONS.indexOf(from as any)
+    const idx = from === 'q_consent' ? -1 : QUESTIONS.indexOf(from as any)
     const next = QUESTIONS[idx + 1]
     if (next) { say(next); out.nextStep = next }
     else { say('thanks'); out.nextStep = 'done'; out.finished = true }
@@ -122,20 +122,20 @@ export function botStep(input: BotInput): BotOutput {
 
   switch (step) {
     case 'greeting': {
-      if (phoneKnown) { say('greeting'); say('ask_consent'); out.nextStep = 'ask_consent' }
-      else { say('greeting', phoneButtons()); out.nextStep = 'ask_phone' }
+      if (phoneKnown) { say('greeting'); say('q_consent'); out.nextStep = 'q_consent' }
+      else { say('greeting', phoneButtons()); out.nextStep = 'q_phone' }
       break
     }
-    case 'ask_phone': {
-      if (phoneKnown) { say('ask_consent'); out.nextStep = 'ask_consent' }
-      else if (looksLikePhoneAttempt(text)) say('ask_phone_invalid', phoneButtons())
+    case 'q_phone': {
+      if (phoneKnown) { say('q_consent'); out.nextStep = 'q_consent' }
+      else if (looksLikePhoneAttempt(text)) say('q_phone_invalid', phoneButtons())
       // иначе молчим — сообщение увидит менеджер, бот не спамит
       break
     }
-    case 'ask_consent': {
-      if (text && YES.test(text.trim())) { out.consent = true; askNextQuestion('ask_consent') }
+    case 'q_consent': {
+      if (text && YES.test(text.trim())) { out.consent = true; askNextQuestion('q_consent') }
       else if (text && NO.test(text.trim())) { out.consent = false; say('thanks'); out.nextStep = 'done'; out.finished = true }
-      else say('ask_consent')
+      else say('q_consent')
       break
     }
     case 'done': break

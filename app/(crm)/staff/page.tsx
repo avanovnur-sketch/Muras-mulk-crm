@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { ROLE_TITLES, requireStaff, type Role } from '@/lib/crm/session'
-import { supabaseAdmin } from '@/lib/supabase/admin'
+import { callEdge } from '@/lib/crm/edge'
 import { createStaff, setPermission, setStaffActive, updateStaff } from './actions'
 
 export const dynamic = 'force-dynamic'
@@ -11,10 +11,10 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   if (!['owner', 'ceo', 'admin'].includes(me.role)) redirect('/')
   const [{ data: staff }, users, { data: perms }] = await Promise.all([
     supabase.from('profiles').select('*').order('is_active', { ascending: false }).order('full_name'),
-    supabaseAdmin().auth.admin.listUsers({ perPage: 1000 }),
+    callEdge<{ users: { id: string; email: string; mfa: boolean; last: string | null }[] }>('list_staff_auth'),
     supabase.from('permission_overrides').select('user_id, permission, allowed'),
   ])
-  const emails = new Map(users.data.users.map((u) => [u.id, { email: u.email, mfa: (u.factors ?? []).some((f) => f.status === 'verified'), last: u.last_sign_in_at }]))
+  const emails = new Map((users.users ?? []).map((u) => [u.id, u]))
   const roles = (Object.keys(ROLE_TITLES) as Role[]).filter((r) => r !== 'owner' || me.role === 'owner')
   const exportPerm = (id: string) => perms?.find((p) => p.user_id === id && p.permission === 'export.excel')
 
