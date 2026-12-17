@@ -214,3 +214,15 @@ export async function markAllRead() {
   await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('user_id', me.id).is('read_at', null)
   revalidatePath('/notifications')
 }
+
+export async function saveSetting(formData: FormData) {
+  const { supabase, me } = await requireStaff()
+  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  const key = String(formData.get('key'))
+  const allowed = ['company_whatsapp', 'wa_welcome_template', 'sla_reminder_minutes', 'sla_escalation_minutes', 'sla_auto_transfer', 'export_max_rows']
+  if (!allowed.includes(key)) throw new Error('Нельзя менять эту настройку')
+  const raw = String(formData.get('value') ?? '').trim()
+  const value = /^(\d+|true|false)$/.test(raw) ? JSON.parse(raw) : raw
+  await supabase.from('settings').upsert({ key, value, updated_at: new Date().toISOString() })
+  revalidatePath('/bot')
+}

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { requireStaff, SETTINGS_ROLES } from '@/lib/crm/session'
-import { addKeyword, removeKeyword, saveBotText } from '../actions'
+import { addKeyword, removeKeyword, saveBotText, saveSetting } from '../actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,15 +15,35 @@ const TITLES: Record<string, string> = {
 export default async function BotPage() {
   const { supabase, me } = await requireStaff()
   if (!SETTINGS_ROLES.includes(me.role)) redirect('/')
-  const [{ data: texts }, { data: words }] = await Promise.all([
+  const [{ data: texts }, { data: words }, { data: settings }] = await Promise.all([
     supabase.from('bot_texts').select('key, lang, body'),
     supabase.from('bot_keywords').select('id, word, lang').order('word'),
+    supabase.from('settings').select('key, value'),
   ])
+  const setting = (k: string) => { const v = settings?.find((s) => s.key === k)?.value; return v == null ? '' : String(v) }
+  const SETTINGS: [string, string, string][] = [
+    ['company_whatsapp', 'Номер WhatsApp компании (для кнопки)', '+996 XXX XXX XXX'],
+    ['wa_welcome_template', 'Шаблон WhatsApp для первого сообщения', 'название одобренного шаблона'],
+    ['sla_reminder_minutes', 'Напоминание менеджеру, мин', '5'],
+    ['sla_escalation_minutes', 'Уведомление руководителю, мин', '15'],
+    ['sla_auto_transfer', 'Передавать другому менеджеру (true/false)', 'true'],
+    ['export_max_rows', 'Максимум строк в выгрузке Excel', '1000'],
+  ]
   const keys = Object.keys(TITLES)
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Чат-бот</h1>
+      <h1 className="text-2xl font-semibold">Чат-бот и настройки</h1>
+
+      <section className="card grid gap-3 md:grid-cols-2">
+        {SETTINGS.map(([k, label, ph]) => (
+          <form key={k} action={saveSetting} className="flex items-end gap-2">
+            <input type="hidden" name="key" value={k} />
+            <label className="flex-1"><span className="label">{label}</span><input name="value" defaultValue={setting(k)} placeholder={ph} className="input" /></label>
+            <button className="btn-ghost">OK</button>
+          </form>
+        ))}
+      </section>
 
       <section className="card space-y-3">
         <h2 className="font-semibold">Ключевые слова в комментариях</h2>
