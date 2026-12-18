@@ -1,5 +1,6 @@
 import 'server-only'
 import { redirect } from 'next/navigation'
+import { cache } from 'react'
 import { supabaseServer } from '../supabase/server'
 
 export type Role = 'owner' | 'ceo' | 'deputy' | 'sales_head' | 'admin' | 'manager' | 'call_center' | 'online_manager' | 'marketer' | 'auditor'
@@ -12,7 +13,8 @@ export const ROLE_TITLES: Record<Role, string> = {
 export const SEES_ALL: Role[] = ['owner', 'ceo', 'deputy', 'sales_head', 'admin', 'auditor', 'marketer']
 export const SETTINGS_ROLES: Role[] = ['owner', 'ceo', 'admin']
 
-export async function requireStaff() {
+/** Один раз за запрос: layout и страница используют один и тот же результат */
+export const requireStaff = cache(async function requireStaff() {
   const supabase = await supabaseServer()
   const { data: claims } = await supabase.auth.getClaims()
   const uid = claims?.claims?.sub
@@ -25,4 +27,4 @@ export async function requireStaff() {
     redirect('/login?error=1')
   }
   return { supabase, me: me as { id: string; full_name: string; role: Role } }
-}
+})
