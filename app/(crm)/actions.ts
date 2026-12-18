@@ -83,6 +83,8 @@ export async function transferClient(formData: FormData) {
   const { error } = await supabase.rpc('transfer_client', { p_client: id, p_manager: managerId })
   if (error) return fail(error.message)
   revalidatePath(`/clients/${id}`)
+  revalidatePath('/clients')
+  revalidatePath('/pipeline')
 }
 
 /** Подключение аккаунта соцсети. Токен уходит в зашифрованное хранилище Vault через серверную функцию. */

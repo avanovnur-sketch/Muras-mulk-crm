@@ -4,6 +4,10 @@ import type { Network } from '@/lib/channels/types'
 import { fmtDate, fullName } from '@/lib/crm/format'
 import { Live } from '../live'
 import { requireStaff } from '@/lib/crm/session'
+import { Assign } from './assign'
+
+const CAN_TRANSFER = ['owner', 'ceo', 'deputy', 'sales_head', 'admin']
+const ASSIGNABLE = ['manager', 'online_manager', 'call_center', 'sales_head']
 
 export const dynamic = 'force-dynamic'
 
@@ -12,11 +16,12 @@ const PAGE = 50
 
 export default async function ClientsPage({ searchParams }: { searchParams: Promise<SP> }) {
   const sp = await searchParams
-  const { supabase } = await requireStaff()
+  const { supabase, me } = await requireStaff()
+  const canTransfer = CAN_TRANSFER.includes(me.role)
   const page = Math.max(1, Number(sp.page ?? 1))
 
   let q = supabase.from('clients')
-    .select('id, public_no, first_name, last_name, phone_e164, first_channel, city, created_at, next_contact_at, last_inbound_at, pipeline_stages(name_ru), profiles!clients_manager_id_fkey(full_name)', { count: 'exact' })
+    .select('id, manager_id, public_no, first_name, last_name, phone_e164, first_channel, city, created_at, next_contact_at, last_inbound_at, pipeline_stages(name_ru), profiles!clients_manager_id_fkey(full_name)', { count: 'exact' })
     .is('deleted_at', null)
   if (sp.q) {
     const s = sp.q.replace(/[%,()]/g, '')
@@ -33,8 +38,10 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
   const [{ data: clients, count }, { data: stages }, { data: managers }] = await Promise.all([
     q,
     supabase.from('pipeline_stages').select('id, name_ru').eq('is_active', true).order('sort_order'),
-    supabase.from('profiles').select('id, full_name').eq('is_active', true).order('full_name'),
+    supabase.from('profiles').select('id, full_name, role').eq('is_active', true).order('full_name'),
   ])
+
+  const assignable = (managers ?? []).filter((m: any) => ASSIGNABLE.includes(m.role))
 
   return (
     <div className="space-y-4">
@@ -88,7 +95,9 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
                   <td className="p-3 whitespace-nowrap">{c.phone_e164 ?? <span className="text-stone-400">нет</span>}</td>
                   <td className="p-3">{net && <span className="badge text-white" style={{ background: net.color }}>{net.title}</span>}</td>
                   <td className="p-3">{c.pipeline_stages?.name_ru}</td>
-                  <td className="p-3">{c.profiles?.full_name ?? <span className="text-red-600">не назначен</span>}</td>
+                  <td className="p-3">{canTransfer
+                    ? <Assign clientId={c.id} current={c.manager_id} managers={assignable} />
+                    : (c.profiles?.full_name ?? <span className="text-red-600">не назначен</span>)}</td>
                   <td className="p-3 whitespace-nowrap text-stone-500">{fmtDate(c.created_at)}</td>
                   <td className="p-3 whitespace-nowrap">{fmtDate(c.next_contact_at)}</td>
                 </tr>
