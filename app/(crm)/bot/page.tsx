@@ -12,6 +12,8 @@ const TITLES: Record<string, string> = {
   q_term: 'Вопрос: срок ипотеки', q_time: 'Вопрос: удобное время', thanks: 'Завершение', wa_button: 'Кнопка WhatsApp', opt_out: 'Отписка',
 }
 
+import { LANGS } from '@/lib/crm/langs'
+
 export default async function BotPage() {
   const { supabase, me } = await requireStaff()
   if (!SETTINGS_ROLES.includes(me.role)) redirect('/')
@@ -79,9 +81,9 @@ export default async function BotPage() {
       <section className="card space-y-3">
         <h2 className="font-semibold">Ключевые слова в комментариях</h2>
         <p className="text-sm text-stone-500">Если комментарий содержит одно из слов — бот отвечает и создаёт заявку.</p>
-        {(['ru', 'ky'] as const).map((lang) => (
+        {LANGS.map(({ code: lang, title }) => (
           <div key={lang}>
-            <div className="label">{lang === 'ru' ? 'Русский' : 'Кыргызский'}</div>
+            <div className="label">{title}</div>
             <div className="flex flex-wrap gap-1.5">
               {words?.filter((w) => w.lang === lang).map((w) => (
                 <form key={w.id} action={removeKeyword} className="badge gap-1 bg-brand-soft text-brand">
@@ -103,12 +105,12 @@ export default async function BotPage() {
         {keys.map((k) => (
           <div key={k} className="card">
             <div className="mb-2 text-sm font-medium">{TITLES[k]}</div>
-            <div className="grid gap-3 md:grid-cols-2">
-              {(['ru', 'ky'] as const).map((lang) => (
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+              {LANGS.map(({ code: lang, short, title }) => (
                 <form key={lang} action={saveBotText} className="space-y-1">
                   <input type="hidden" name="key" value={k} />
                   <input type="hidden" name="lang" value={lang} />
-                  <div className="label">{lang === 'ru' ? 'RU' : 'KG'}</div>
+                  <div className="label" title={title}>{short} · {title}</div>
                   <textarea name="body" rows={3} className="input" defaultValue={texts?.find((t) => t.key === k && t.lang === lang)?.body ?? ''} />
                   <button className="btn-ghost text-xs">Сохранить</button>
                 </form>

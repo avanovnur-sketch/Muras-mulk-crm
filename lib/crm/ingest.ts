@@ -136,9 +136,17 @@ export async function ingestEvent(ev: InboundEvent): Promise<void> {
   // Комментарий без ключевых слов и без номера — не лид, не создаём карточку
   if (ev.kind === 'comment' && matched.length === 0 && !finalPhone) return
 
-  const lang = detectLang(ev.text)
+  let lang = detectLang(ev.text)
   const campaignId = await campaignFor(ev.network, ev.campaignExternalId, ev.campaignName)
   let { clientId, isNew } = await resolveClient(ev, finalPhone, lang, campaignId)
+
+  // Язык постоянного клиента меняется, только если в сообщении есть явные признаки другого языка
+  if (!isNew) {
+    const { data: cl } = await db().from('clients').select('lang').eq('id', clientId).single()
+    const prev = (cl?.lang ?? 'ru') as Lang
+    lang = detectLang(ev.text, prev)
+    if (lang !== prev) await db().from('clients').update({ lang }).eq('id', clientId)
+  }
 
   // Диалог (для комментариев — ветка под публикацией)
   const threadId = ev.kind === 'message' ? ev.threadId : ev.kind === 'comment' ? `post:${ev.threadId}` : ev.threadId

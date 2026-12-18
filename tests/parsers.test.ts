@@ -28,6 +28,13 @@ eq('kw фраза падежи', matchKeywords('Сколько нужно пер
 eq('kw нет', matchKeywords('Красивое фото!', kw), [])
 eq('lang ky', detectLang('Саламатсызбы, батир канча турат?'), 'ky')
 eq('lang ru', detectLang('Сколько стоит?'), 'ru')
+eq('lang kk', detectLang('Сәлеметсіз бе, пәтер қанша тұрады?'), 'kk')
+eq('lang uz', detectLang("Assalomu alaykum, kvartira narxi qancha?"), 'uz')
+eq('lang uz cyr', detectLang('Ассалому алайкум, уй нархи қанча? Ўзбекча'), 'uz')
+eq('lang en', detectLang('Hello, how much is the mortgage?'), 'en')
+eq('lang tr', detectLang('Merhaba, daire fiyatı nedir?'), 'tr')
+eq('lang keep ky on city', detectLang('Бишкек', 'ky'), 'ky')
+eq('lang keep en on number', detectLang('+996700123456', 'en'), 'en')
 
 // WhatsApp
 const wa = whatsapp.parse({ entry: [{ changes: [{ value: { metadata: { phone_number_id: 'PN1' }, contacts: [{ wa_id: '996555123456', profile: { name: 'Айбек' } }], messages: [{ from: '996555123456', id: 'wamid.1', timestamp: '1700000000', type: 'text', text: { body: 'Салам' }, referral: { source_type: 'ad', source_id: 'AD9' } }] } }] }] })

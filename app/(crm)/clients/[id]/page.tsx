@@ -104,7 +104,7 @@ export default async function ClientCard({ params, searchParams }: { params: Pro
                     <form action={sendTemplate} className="mt-2 grid gap-2 sm:grid-cols-[1fr_90px_1fr_auto]">
                       <input type="hidden" name="conversation_id" value={cv.id} />
                       <input name="template" required defaultValue={String(tplSetting?.value ?? '')} placeholder="название шаблона" className="input" />
-                      <select name="lang" className="input" defaultValue="ru"><option value="ru">ru</option><option value="ky">ky</option><option value="en">en</option></select>
+                      <select name="lang" className="input" defaultValue="ru"><option value="ru">ru</option><option value="ky">ky</option><option value="kk">kk</option><option value="uz">uz</option><option value="en">en</option><option value="tr">tr</option></select>
                       <input name="params" placeholder="параметры через ;" className="input" />
                       <button className="btn-ghost">Отправить шаблон</button>
                     </form>

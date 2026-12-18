@@ -1,13 +1,33 @@
 import type { ReplyButton } from '../channels/types'
 import { extractPhone, looksLikePhoneAttempt } from './phone'
 
-export type Lang = 'ru' | 'ky'
+import type { Lang } from './langs'
+export type { Lang } from './langs'
 
-/** Определение языка: характерные кыргызские буквы ң ө ү и частые слова */
-export function detectLang(text?: string, fallback: Lang = 'ru'): Lang {
-  if (!text) return fallback
-  if (/[ңөү]/i.test(text) || /(?<!\p{L})(саламатсызбы|салам|кандай|рахмат|ооба|жок|канча|батир)(?!\p{L})/iu.test(text)) return 'ky'
-  return /[а-яё]/i.test(text) ? 'ru' : fallback
+const W = (words: string) => new RegExp(`(?<!\\p{L})(${words})(?!\\p{L})`, 'iu')
+const KY_WORDS = W('саламатсызбы|кандайсыз|рахмат|ооба|жок|канча|батир|турат|сураныч')
+const KK_WORDS = W('сәлеметсіз|сәлеметсізбе|рахмет|иә|жоқ|қанша|пәтер|бағасы')
+const UZ_WORDS = W("assalomu|assalom|salom|rahmat|raxmat|qancha|kvartira|uy|narxi|narx|ha|yo'q|yoq|qanday|ipoteka|kerak")
+const TR_WORDS = W('merhaba|selamlar|teşekkür|tesekkur|evet|hayır|hayir|daire|fiyat|fiyatı|kredi|konut|nasıl|nasil|ev')
+const EN_WORDS = W('hello|hi|hey|good|price|mortgage|apartment|flat|house|how|much|yes|no|please|thanks|thank|want|need|buy|info|interested')
+
+/**
+ * Язык сообщения. Уверенно определяется по характерным буквам и словам.
+ * Если признаков нет (номер, город, «да») — остаётся прежний язык клиента (fallback).
+ */
+export function detectLang(text?: string, fallback?: Lang): Lang {
+  const t = (text ?? '').trim()
+  if (!t) return fallback ?? 'ru'
+  if (/[ўҳ]/i.test(t)) return 'uz'
+  if (/[әғқұһі]/i.test(t) || KK_WORDS.test(t)) return 'kk'
+  if (/[ңөү]/i.test(t) || KY_WORDS.test(t)) return 'ky'
+  if (/[şğıİ]/.test(t) || TR_WORDS.test(t)) return 'tr'
+  if (/[a-z][ʻ'‘’`]/i.test(t) && /\b(o|g)[ʻ'‘’`]/i.test(t) || UZ_WORDS.test(t)) return 'uz'
+  if (EN_WORDS.test(t)) return 'en'
+  if (fallback) return fallback
+  if (/[а-яё]/i.test(t)) return 'ru'
+  if (/[a-z]{2}/i.test(t)) return 'en'
+  return 'ru'
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').replace(/[^\p{L}\p{N}\s]/gu, ' ').replace(/\s+/g, ' ').trim()
@@ -55,9 +75,13 @@ export interface BotOutput {
   finished?: boolean
 }
 
-const YES = /^(да|ооба|yes|ок|ok|согласен|согласна|макул|\+|конечно)(?!\p{L})/iu
-const NO = /^(нет|жок|no|не согласен|-)(?!\p{L})/iu
-const STOP = /(?<!\p{L})(стоп|stop|отписаться|не пишите|токтот)(?!\p{L})/iu
+const YES = /^(да|ооба|иә|ия|ha|xa|evet|yes|yeah|sure|ок|ok|okay|согласен|согласна|макул|келісемін|roziman|kabul|\+|конечно|👍)(?!\p{L})/iu
+const NO = /^(нет|жок|жоқ|yo'q|yoq|hayır|hayir|no|не согласен|-)(?!\p{L})/iu
+const STOP = /(?<!\p{L})(стоп|stop|unsubscribe|отписаться|не пишите|токтот|тоқтат|to'xtat|dur)(?!\p{L})/iu
+
+const SEND_NUMBER: Record<Lang, string> = {
+  ru: 'Отправить номер', ky: 'Номерди жөнөтүү', kk: 'Нөмірді жіберу', uz: 'Raqamni yuborish', en: 'Share my number', tr: 'Numaramı gönder',
+}
 
 function num(text?: string): number | undefined {
   if (!text) return
@@ -118,7 +142,7 @@ export function botStep(input: BotInput): BotOutput {
 
   const phoneButtons = (): ReplyButton[] => {
     const b: ReplyButton[] = []
-    if (input.canRequestContact) b.push({ label: '📱 ' + (input.lang === 'ky' ? 'Номерди жөнөтүү' : 'Отправить номер'), requestContact: true })
+    if (input.canRequestContact) b.push({ label: '📱 ' + SEND_NUMBER[input.lang], requestContact: true })
     else if (input.waLink && texts.wa_button) b.push({ label: texts.wa_button, url: input.waLink })
     return b
   }
