@@ -244,3 +244,33 @@ export async function sendTemplate(formData: FormData) {
   revalidatePath(`/clients/${conv.client_id}`)
   if (r.error) redirect(`/clients/${conv.client_id}?err=${encodeURIComponent(r.error)}`)
 }
+
+// ================== Этапы воронки ==================
+
+export async function saveStage(formData: FormData) {
+  const { supabase, me } = await requireStaff()
+  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  const { error } = await supabase.from('pipeline_stages').update({
+    name_ru: String(formData.get('name_ru')).trim(),
+    name_ky: String(formData.get('name_ky')).trim(),
+    sort_order: Number(formData.get('sort_order')),
+    is_active: formData.get('is_active') === 'on',
+  }).eq('id', Number(formData.get('id')))
+  if (error) throw new Error(error.message)
+  revalidatePath('/bot')
+  revalidatePath('/pipeline')
+}
+
+export async function addStage(formData: FormData) {
+  const { supabase, me } = await requireStaff()
+  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  const name = String(formData.get('name_ru') ?? '').trim()
+  if (!name) return
+  const { error } = await supabase.from('pipeline_stages').insert({
+    code: `custom_${Date.now()}`, name_ru: name, name_ky: String(formData.get('name_ky') ?? '').trim() || name,
+    sort_order: Number(formData.get('sort_order')) || 500, is_extra: formData.get('is_extra') === 'on',
+  })
+  if (error) throw new Error(error.message)
+  revalidatePath('/bot')
+  revalidatePath('/pipeline')
+}

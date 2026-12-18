@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { NETWORK_INFO } from '@/lib/channels'
 import type { Network } from '@/lib/channels/types'
 import { fmtDate, fullName } from '@/lib/crm/format'
+import { Live } from '../live'
 import { requireStaff } from '@/lib/crm/session'
 
 export const dynamic = 'force-dynamic'
@@ -37,6 +38,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="space-y-4">
+      <Live table="clients" />
       <div className="flex items-end justify-between">
         <h1 className="text-2xl font-semibold">Клиенты <span className="text-stone-400">{count ?? 0}</span></h1>
         <a className="btn-ghost" href={`/api/export/clients?${new URLSearchParams(Object.entries({ net: sp.net, stage: sp.stage, mgr: sp.mgr }).filter(([, v]) => v) as [string, string][])}`}>Выгрузить в Excel</a>

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { ROLE_TITLES, requireStaff, SEES_ALL, SETTINGS_ROLES } from '@/lib/crm/session'
 import { signOut } from './actions'
+import { Live } from './live'
 
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
   const { supabase, me } = await requireStaff()
@@ -37,6 +38,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <main className="flex-1 p-4 md:p-6">{children}</main>
+      <Live table="notifications" filter={`user_id=eq.${me.id}`} />
     </div>
   )
 }

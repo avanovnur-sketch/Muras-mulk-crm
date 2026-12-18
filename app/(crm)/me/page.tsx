@@ -3,6 +3,7 @@ import { NETWORK_INFO } from '@/lib/channels'
 import type { Network } from '@/lib/channels/types'
 import { fmtDate, fullName } from '@/lib/crm/format'
 import { money, resolvePeriod } from '@/lib/crm/period'
+import { Live } from '../live'
 import { requireStaff } from '@/lib/crm/session'
 
 export const dynamic = 'force-dynamic'
@@ -28,6 +29,7 @@ export default async function MyCabinet() {
 
   return (
     <div className="space-y-6">
+      <Live table="clients" />
       <h1 className="text-2xl font-semibold">Мой кабинет</h1>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-6">

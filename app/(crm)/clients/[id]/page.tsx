@@ -3,6 +3,7 @@ import { NETWORK_INFO } from '@/lib/channels'
 import type { Network } from '@/lib/channels/types'
 import { fmtDate, fullName } from '@/lib/crm/format'
 import { requireStaff, SEES_ALL } from '@/lib/crm/session'
+import { Live } from '../../live'
 import { addComment, addContract, addPayment, sendMessage, sendTemplate, transferClient, updateClient } from '../../actions'
 
 export const dynamic = 'force-dynamic'
@@ -40,6 +41,7 @@ export default async function ClientCard({ params, searchParams }: { params: Pro
 
   return (
     <div className="space-y-4">
+      <Live table="messages" filter={`client_id=eq.${c.id}`} />
       {err && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{err}</div>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>

@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation'
 import { requireStaff, SETTINGS_ROLES } from '@/lib/crm/session'
-import { addKeyword, removeKeyword, saveBotText, saveSetting } from '../actions'
+import { addKeyword, addStage, removeKeyword, saveBotText, saveSetting, saveStage } from '../actions'
 
 export const dynamic = 'force-dynamic'
 
@@ -15,11 +15,14 @@ const TITLES: Record<string, string> = {
 export default async function BotPage() {
   const { supabase, me } = await requireStaff()
   if (!SETTINGS_ROLES.includes(me.role)) redirect('/')
-  const [{ data: texts }, { data: words }, { data: settings }] = await Promise.all([
+  const [{ data: texts }, { data: words }, { data: settings }, { data: stages }] = await Promise.all([
     supabase.from('bot_texts').select('key, lang, body'),
     supabase.from('bot_keywords').select('id, word, lang').order('word'),
     supabase.from('settings').select('key, value'),
+    supabase.from('pipeline_stages').select('*').order('sort_order'),
   ])
+  // Этапы, на которых работает автоматика — их можно переименовать и переставить, но не скрыть
+  const SYSTEM = ['new', 'phone', 'assigned', 'consultation', 'invited', 'visited', 'contract', 'first_payment', 'refused']
   const setting = (k: string) => { const v = settings?.find((s) => s.key === k)?.value; return v == null ? '' : String(v) }
   const SETTINGS: [string, string, string][] = [
     ['company_whatsapp', 'Номер WhatsApp компании (для кнопки)', '+996 XXX XXX XXX'],
@@ -43,6 +46,34 @@ export default async function BotPage() {
             <button className="btn-ghost">OK</button>
           </form>
         ))}
+      </section>
+
+      <section className="card space-y-3">
+        <h2 className="font-semibold">Этапы воронки</h2>
+        <p className="text-sm text-stone-500">Порядок — число (меньше = левее). Основные этапы, от которых зависят отчёты и автоматика, можно переименовать, но не скрыть.</p>
+        <div className="space-y-2">
+          {stages?.map((s: any) => (
+            <form key={s.id} action={saveStage} className="grid items-center gap-2 text-sm md:grid-cols-[70px_1fr_1fr_auto_auto]">
+              <input type="hidden" name="id" value={s.id} />
+              <input name="sort_order" type="number" defaultValue={s.sort_order} className="input" />
+              <input name="name_ru" defaultValue={s.name_ru} required className="input" />
+              <input name="name_ky" defaultValue={s.name_ky} required className="input" />
+              <label className="flex items-center gap-1 whitespace-nowrap text-xs">
+                <input name="is_active" type="checkbox" defaultChecked={s.is_active} disabled={SYSTEM.includes(s.code)} />
+                {SYSTEM.includes(s.code) && <input type="hidden" name="is_active" value="on" />}
+                показывать{s.is_extra ? ' · доп.' : ''}
+              </label>
+              <button className="btn-ghost text-xs">Сохранить</button>
+            </form>
+          ))}
+        </div>
+        <form action={addStage} className="grid items-center gap-2 border-t border-stone-100 pt-3 text-sm md:grid-cols-[70px_1fr_1fr_auto_auto]">
+          <input name="sort_order" type="number" placeholder="95" className="input" />
+          <input name="name_ru" placeholder="Новый этап (RU)" required className="input" />
+          <input name="name_ky" placeholder="Жаңы этап (KG)" className="input" />
+          <label className="flex items-center gap-1 whitespace-nowrap text-xs"><input name="is_extra" type="checkbox" /> дополнительный</label>
+          <button className="btn text-xs">Добавить</button>
+        </form>
       </section>
 
       <section className="card space-y-3">
