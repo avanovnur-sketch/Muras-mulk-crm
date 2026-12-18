@@ -116,7 +116,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
           </select>
           <input name="new_campaign" placeholder="Название новой кампании" className="input" />
           <select name="channel_type" className="input" defaultValue="instagram">
-            {(Object.keys(NETWORK_INFO) as Network[]).map((n) => <option key={n} value={n}>{NETWORK_INFO[n].title}</option>)}
+            {(Object.keys(NETWORK_INFO) as Network[]).filter((x) => x !== 'wazzup').map((n) => <option key={n} value={n}>{NETWORK_INFO[n].title}</option>)}
           </select>
           <input name="spend_date" type="date" defaultValue={today} required className="input" />
           <div className="flex gap-2"><input name="amount" type="number" step="0.01" placeholder="Сумма, $" required className="input" /><button className="btn">+</button></div>

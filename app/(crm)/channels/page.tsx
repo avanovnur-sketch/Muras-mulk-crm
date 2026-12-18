@@ -22,6 +22,7 @@ const HOWTO: Record<Network, { account: string; token: string; settings?: string
   vk: { account: 'ID сообщества (без минуса)', token: 'Ключ доступа сообщества', webhook: '/webhooks/vk', note: 'Управление → Работа с API → Callback API: события message_new, wall_reply_new, lead_forms_new.' },
   ok: { account: 'ID группы', token: 'Токен бота группы', webhook: '/webhooks/ok?key=OK_WEBHOOK_KEY', note: 'Подписка через /graph/me/subscribe.' },
   website: { account: 'Название сайта (любое)', token: 'не нужен', webhook: '/webhooks/website', note: 'Форма отправляет POST с полями name, phone, message, utm_campaign и заголовком x-form-key.' },
+  wazzup: { account: '', token: 'API-ключ Wazzup (Настройки → Интеграции → API)', webhook: 'ставится автоматически', note: 'Самый простой способ: в кабинете wazzup24.com нажмите «Добавить канал» → Instagram (или WhatsApp) и войдите в аккаунт. Затем вставьте сюда API-ключ Wazzup — сообщения сразу пойдут в CRM, бот начнёт отвечать.' },
 }
 
 const APP_SECRETS: [string, string][] = [
@@ -80,10 +81,11 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
       </section>
 
       <div className="grid gap-4 xl:grid-cols-2">
-        {(Object.keys(NETWORK_INFO) as Network[]).map((n) => {
+        {(['wazzup', ...(Object.keys(NETWORK_INFO) as Network[]).filter((x) => x !== 'wazzup')] as Network[]).map((n) => {
           const info = NETWORK_INFO[n]
           const h = HOWTO[n]
           const mine = (channels ?? []).filter((c) => c.type === n)
+          const via = n === 'instagram' || n === 'whatsapp' ? (channels ?? []).some((c) => c.type === 'wazzup' && c.is_active) : false
           return (
             <section key={n} className="card space-y-3">
               <div className="flex items-start justify-between gap-2">
@@ -93,12 +95,13 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                   </div>
                   <div className="text-sm text-stone-500">{info.what}</div>
                 </div>
-                <span className={`badge ${mine.some((m) => m.is_active) ? 'bg-green-100 text-green-800' : 'bg-stone-100 text-stone-500'}`}>
-                  {mine.some((m) => m.is_active) ? 'подключено' : 'не подключено'}
+                <span className={`badge ${mine.some((m) => m.is_active) || via ? 'bg-green-100 text-green-800' : 'bg-stone-100 text-stone-500'}`}>
+                  {mine.some((m) => m.is_active) ? 'подключено' : via ? 'через Wazzup' : 'не подключено'}
                 </span>
               </div>
 
               <div className="rounded-lg bg-stone-50 p-2 text-xs">
+                {n === 'wazzup' && <a href="https://wazzup24.com" target="_blank" rel="noreferrer" className="btn mb-2 bg-[#7B4DFF]">Открыть Wazzup24</a>}
                 <div><b>Адрес вебхука:</b> <code className="break-all">{h.webhook.startsWith('/') ? base + h.webhook : h.webhook}</code></div>
                 {h.note && <div className="mt-1 text-stone-600">{h.note}</div>}
               </div>
@@ -138,7 +141,7 @@ export default async function ChannelsPage({ searchParams }: { searchParams: Pro
                 <form action={saveChannel} className="mt-2 space-y-2" autoComplete="off">
                   <input type="hidden" name="type" value={n} />
                   <input name="name" required placeholder={`Название, напр. «${info.title} основной»`} className="input" />
-                  {n !== 'telegram' && <input name="external_account_id" placeholder={h.account} className="input" autoComplete="off" data-1p-ignore data-lpignore="true" />}
+                  {n !== 'telegram' && n !== 'wazzup' && <input name="external_account_id" placeholder={h.account} className="input" autoComplete="off" data-1p-ignore data-lpignore="true" />}
                   {h.token !== 'не нужен' && <input name="token" type="password" placeholder={h.token} className="input" autoComplete="new-password" data-1p-ignore data-lpignore="true" />}
                   {h.settings && <input name="settings" placeholder={h.settings} className="input font-mono text-xs" />}
                   <button className="btn">Подключить</button>

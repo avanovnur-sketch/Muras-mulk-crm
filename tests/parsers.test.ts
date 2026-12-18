@@ -95,3 +95,19 @@ eq('bot greet wa', r.replies.map((x) => x.text), ['G', 'C'])
 
 console.log(fail ? `\n${fail} FAILED` : '\nALL PASSED')
 process.exit(fail ? 1 : 0)
+
+// Wazzup
+import { wazzup as wzc } from '../lib/channels/wazzup'
+{
+  const evs = wzc.parse({ messages: [
+    { messageId: 'm1', channelId: 'c1', chatType: 'instagram', chatId: 'aidana_99', dateTime: '2026-12-18T10:00:00.000', type: 'text', status: 'inbound', text: 'Здравствуйте', isEcho: false, contact: { name: 'Айдана' } },
+    { messageId: 'm2', channelId: 'c2', chatType: 'whatsapp', chatId: '996700123456', type: 'text', status: 'inbound', text: 'Салам', isEcho: false, contact: { name: 'Бек' } },
+    { messageId: 'm3', channelId: 'c1', chatType: 'instagram', chatId: 'aidana_99', type: 'text', status: 'sent', text: 'ответ', isEcho: true },
+  ] })
+  eq('wz count', evs.length, 2)
+  eq('wz ig network', evs[0].network, 'instagram')
+  eq('wz ig thread', evs[0].threadId, 'c1:instagram:aidana_99')
+  eq('wz via', evs[0].via, 'wazzup')
+  eq('wz wa phone', evs[1].phone, '+996700123456')
+  eq('wz test ping', wzc.parse({ test: true }).length, 0)
+}

@@ -65,7 +65,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       <section className="card">
         <h2 className="mb-3 font-semibold">Заявки по соцсетям</h2>
         <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
-          {(Object.keys(NETWORK_INFO) as Network[]).map((n) => {
+          {(Object.keys(NETWORK_INFO) as Network[]).filter((x) => x !== 'wazzup').map((n) => {
             const r = byNet.get(n) ?? { leads: 0, phones: 0 }
             return (
               <div key={n} className="rounded-lg border border-stone-200 p-3">

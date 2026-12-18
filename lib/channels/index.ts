@@ -9,10 +9,11 @@ import { vkConnector } from './vk'
 import { website } from './website'
 import { whatsapp } from './whatsapp'
 import { youtube } from './youtube'
+import { wazzup } from './wazzup'
 
 /** Все соцсети. Чтобы добавить новую — написать коннектор и добавить сюда. */
 export const connectors: Record<Network, Connector> = {
-  whatsapp, instagram, facebook, telegram, tiktok, youtube, threads, vk: vkConnector, ok, website,
+  whatsapp, instagram, facebook, telegram, tiktok, youtube, threads, vk: vkConnector, ok, website, wazzup,
 }
 
 export const NETWORK_INFO: Record<Network, { title: string; color: string; what: string }> = {
@@ -26,6 +27,7 @@ export const NETWORK_INFO: Record<Network, { title: string; color: string; what:
   vk:        { title: 'ВКонтакте',      color: '#0077FF', what: 'Сообщения, комментарии, лид-формы' },
   ok:        { title: 'Одноклассники',  color: '#EE8208', what: 'Сообщения группы' },
   website:   { title: 'Сайт / анкеты',  color: '#6B7280', what: 'Формы на сайте, Tilda, Taplink' },
+  wazzup:    { title: 'Wazzup (Instagram, WhatsApp)', color: '#7B4DFF', what: 'Instagram и WhatsApp без регистрации в Meta — подключение кнопкой в Wazzup' },
 }
 
 export function isNetwork(x: string): x is Network {

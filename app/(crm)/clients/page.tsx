@@ -55,7 +55,7 @@ export default async function ClientsPage({ searchParams }: { searchParams: Prom
         <input name="q" defaultValue={sp.q} placeholder="Имя, телефон, город, №" className="input md:col-span-2" />
         <select name="net" defaultValue={sp.net ?? ''} className="input">
           <option value="">Все соцсети</option>
-          {(Object.keys(NETWORK_INFO) as Network[]).map((n) => <option key={n} value={n}>{NETWORK_INFO[n].title}</option>)}
+          {(Object.keys(NETWORK_INFO) as Network[]).filter((x) => x !== 'wazzup').map((n) => <option key={n} value={n}>{NETWORK_INFO[n].title}</option>)}
         </select>
         <select name="stage" defaultValue={sp.stage ?? ''} className="input">
           <option value="">Все этапы</option>

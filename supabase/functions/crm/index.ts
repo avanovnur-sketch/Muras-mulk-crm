@@ -15,6 +15,7 @@ import { telegram } from '../../../lib/channels/telegram'
 import { tiktok } from '../../../lib/channels/tiktok'
 import { youtube } from '../../../lib/channels/youtube'
 import { whatsapp } from '../../../lib/channels/whatsapp'
+import { wazzup } from '../../../lib/channels/wazzup'
 import { instagramConnect, instagramRefresh } from '../../../lib/channels/instagram-oauth'
 import { ingestEvent } from '../../../lib/crm/ingest'
 import { processWebhookEvent } from '../../../lib/crm/process'
@@ -223,6 +224,27 @@ async function admin(req: Request) {
       if (!isNetwork(body.type)) return json({ error: 'Неизвестная соцсеть' }, 400)
       const token = String(body.token ?? '').trim()
       let accountId = String(body.external_account_id ?? '').trim()
+      if (body.type === 'wazzup') {
+        if (!token) return json({ error: 'Вставьте API-ключ Wazzup' }, 400)
+        if (!ENV.WAZZUP_WEBHOOK_KEY) return json({ error: 'Не задан ключ вебхука Wazzup' }, 500)
+        let chans: any[] = []
+        try { chans = await wazzup.listChannels(token) } catch (e) { return json({ error: `Ключ не подходит: ${(e as Error).message}` }, 400) }
+        const { data: old } = await sb.from('channels').select('id').eq('type', 'wazzup').maybeSingle()
+        const settings = { channels: chans.map((c: any) => ({ id: c.channelId, transport: c.transport, name: c.name ?? c.plainId, state: c.state })) }
+        let id = old?.id
+        if (id) await sb.from('channels').update({ name: String(body.name), settings, is_active: true }).eq('id', id)
+        else {
+          const { data: ch, error } = await sb.from('channels').insert({ type: 'wazzup', name: String(body.name), external_account_id: null, settings }).select('id').single()
+          if (error) return json({ error: error.message }, 400)
+          id = ch.id
+        }
+        await sb.rpc('set_channel_secret', { p_channel: id, p_secret: token })
+        try { await wazzup.subscribe(token, `${FN_URL}/webhooks/wazzup?key=${ENV.WAZZUP_WEBHOOK_KEY}`) }
+        catch (e) { return json({ ok: true, warning: `Ключ сохранён, но вебхук Wazzup не установлен: ${(e as Error).message}` }) }
+        await audit('channel.connect', 'channel', id, { type: 'wazzup', channels: settings.channels.length })
+        const names = settings.channels.map((c: any) => `${c.transport}${c.name ? ' ' + c.name : ''}`).join(', ')
+        return json({ ok: true, warning: settings.channels.length ? `✅ Wazzup подключён. Каналы: ${names}` : '✅ Ключ принят. Теперь добавьте Instagram/WhatsApp в кабинете Wazzup — сообщения сразу пойдут в CRM.' })
+      }
       if (body.type === 'telegram' && token && !accountId) accountId = token.split(':')[0]
       const { data: ch, error } = await sb.from('channels').insert({
         type: body.type, name: String(body.name), external_account_id: accountId || null, settings: body.settings ?? {},

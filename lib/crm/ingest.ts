@@ -26,7 +26,11 @@ async function botTexts(lang: Lang): Promise<Record<string, string>> {
   return Object.fromEntries((data ?? []).map((r: any) => [r.key, r.body]))
 }
 
-async function findChannel(network: Network, accountId: string): Promise<ChannelRow | null> {
+async function findChannel(network: Network, accountId: string, via?: 'wazzup'): Promise<ChannelRow | null> {
+  if (via === 'wazzup') {
+    const { data } = await db().from('channels').select('id,type,name,external_account_id,settings').eq('type', 'wazzup').eq('is_active', true).limit(1).maybeSingle()
+    return data ?? null
+  }
   const q = db().from('channels').select('id,type,name,external_account_id,settings').eq('type', network).eq('is_active', true)
   const { data } = accountId ? await q.eq('external_account_id', accountId).maybeSingle() : await q.limit(1).maybeSingle()
   if (data) return data
@@ -115,8 +119,8 @@ async function onPhone(clientId: string, phone: { e164: string; country?: string
 
 /** Главная функция: обработать одно входящее событие из любой соцсети. */
 export async function ingestEvent(ev: InboundEvent): Promise<void> {
-  const connector = connectors[ev.network]
-  const channel = await findChannel(ev.network, ev.accountId)
+  const connector = ev.via === 'wazzup' ? connectors.wazzup : connectors[ev.network]
+  const channel = await findChannel(ev.network, ev.accountId, ev.via)
   const cfg = await settings()
   const defaultCountry = (cfg.default_phone_region ?? 'KG') as any
 

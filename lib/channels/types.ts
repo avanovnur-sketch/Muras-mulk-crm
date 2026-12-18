@@ -1,6 +1,6 @@
 export type Network =
   | 'whatsapp' | 'instagram' | 'facebook' | 'telegram' | 'tiktok'
-  | 'youtube' | 'threads' | 'vk' | 'ok' | 'website'
+  | 'youtube' | 'threads' | 'vk' | 'ok' | 'website' | 'wazzup'
 
 export type EventKind = 'message' | 'comment' | 'lead_form'
 
@@ -10,6 +10,8 @@ export type EventKind = 'message' | 'comment' | 'lead_form'
  */
 export interface InboundEvent {
   network: Network
+  /** Пришло через посредника (Wazzup) — отвечать нужно через него же */
+  via?: 'wazzup'
   kind: EventKind
   /** ID нашего аккаунта в соцсети: phone_number_id, page_id, ig_user_id, id бота, id сообщества */
   accountId: string
