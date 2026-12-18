@@ -42,7 +42,6 @@ export default async function ClientCard({ params, searchParams }: { params: Pro
   return (
     <div className="space-y-4">
       <Live table="messages" filter={`client_id=eq.${c.id}`} />
-      {err && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{err}</div>}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <div className="text-xs text-stone-400">Клиент № {c.public_no}</div>
@@ -164,11 +163,11 @@ export default async function ClientCard({ params, searchParams }: { params: Pro
           {canTransfer && (
             <form action={transferClient} className="card flex gap-2">
               <input type="hidden" name="client_id" value={c.id} />
-              <select name="manager_id" className="input" defaultValue="">
+              <select name="manager_id" required className="input" defaultValue="">
                 <option value="" disabled>Передать менеджеру…</option>
                 {managers?.map((m) => <option key={m.id} value={m.id}>{m.full_name}</option>)}
               </select>
-              <button className="btn-ghost">Передать</button>
+              <button className="btn-ghost" disabled={!managers?.length} title={managers?.length ? '' : 'Сначала добавьте менеджеров на странице «Сотрудники»'}>Передать</button>
             </form>
           )}
 

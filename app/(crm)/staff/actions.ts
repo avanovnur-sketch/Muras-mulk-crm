@@ -8,7 +8,7 @@ const ADMIN_ROLES: Role[] = ['owner', 'ceo', 'admin']
 
 async function requireAdmin() {
   const ctx = await requireStaff()
-  if (!ADMIN_ROLES.includes(ctx.me.role)) throw new Error('Недостаточно прав')
+  if (!ADMIN_ROLES.includes(ctx.me.role)) redirect('/staff?err=' + encodeURIComponent('Недостаточно прав'))
   return ctx
 }
 async function audit(supabase: any, actor: string, action: string, target: string, details: object) {
@@ -31,7 +31,7 @@ export async function updateStaff(formData: FormData) {
   const id = String(formData.get('id'))
   const role = String(formData.get('role')) as Role
   const { data: target } = await supabase.from('profiles').select('role').eq('id', id).single()
-  if ((role === 'owner' || target?.role === 'owner') && me.role !== 'owner') throw new Error('Менять собственника может только собственник')
+  if ((role === 'owner' || target?.role === 'owner') && me.role !== 'owner') redirect('/staff?err=' + encodeURIComponent('Менять собственника может только собственник'))
   const t = (k: string) => String(formData.get(k) ?? '')
   const span = (a: string, b: string) => (t(a) && t(b) ? [t(a), t(b)] : null)
   const weekday = span('wd_from', 'wd_to')

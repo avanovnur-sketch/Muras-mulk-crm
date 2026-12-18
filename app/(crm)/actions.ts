@@ -1,8 +1,25 @@
 'use server'
 import { revalidatePath } from 'next/cache'
+import { headers } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { callEdge } from '@/lib/crm/edge'
 import { requireStaff, SETTINGS_ROLES } from '@/lib/crm/session'
+
+/** Ошибка действия: вернуть сотрудника на ту же страницу с понятным сообщением вместо падения */
+async function fail(message: string): Promise<never> {
+  const ref = (await headers()).get('referer')
+  let path = '/'
+  try { if (ref) { const u = new URL(ref); u.searchParams.delete('err'); u.searchParams.delete('msg'); path = u.pathname + (u.search ? u.search + '&' : '?') } } catch { /* ignore */ }
+  if (!path.endsWith('?') && !path.endsWith('&')) path += '?'
+  redirect(`${path}err=${encodeURIComponent(friendly(message))}`)
+}
+
+function friendly(m: string) {
+  if (/invalid input syntax for type uuid/i.test(m)) return 'Не выбрано значение в списке'
+  if (/duplicate key|unique constraint/i.test(m)) return 'Такая запись уже есть'
+  if (/violates row-level security|permission denied/i.test(m)) return 'Недостаточно прав для этого действия'
+  return m
+}
 
 export async function signOut() {
   const { supabase } = await requireStaff()
@@ -17,7 +34,7 @@ export async function sendMessage(formData: FormData) {
   const text = String(formData.get('text') ?? '').trim()
   if (!text) return
   const { data: conv } = await supabase.from('conversations').select('id, client_id').eq('id', conversationId).single()
-  if (!conv) throw new Error('Нет доступа к диалогу')
+  if (!conv) return fail('Нет доступа к диалогу')
   // отправку делает серверная функция; там же бот замолкает — менеджер взял диалог
   const r = await callEdge('send_message', { conversation_id: conversationId, text })
   revalidatePath(`/clients/${conv.client_id}`)
@@ -37,7 +54,7 @@ export async function updateClient(formData: FormData) {
   }
   if (patch.next_contact_at) patch.next_contact_at = new Date(String(patch.next_contact_at) + '+06:00').toISOString()
   const { error } = await supabase.from('clients').update(patch).eq('id', id)
-  if (error) throw new Error(error.message)
+  if (error) return fail(error.message)
   revalidatePath(`/clients/${id}`)
   revalidatePath('/pipeline')
 }
@@ -61,15 +78,17 @@ export async function addComment(formData: FormData) {
 export async function transferClient(formData: FormData) {
   const { supabase } = await requireStaff()
   const id = String(formData.get('client_id'))
-  const { error } = await supabase.rpc('transfer_client', { p_client: id, p_manager: String(formData.get('manager_id')) })
-  if (error) throw new Error(error.message)
+  const managerId = String(formData.get('manager_id') ?? '')
+  if (!managerId) return fail('Выберите менеджера, которому передать клиента')
+  const { error } = await supabase.rpc('transfer_client', { p_client: id, p_manager: managerId })
+  if (error) return fail(error.message)
   revalidatePath(`/clients/${id}`)
 }
 
 /** Подключение аккаунта соцсети. Токен уходит в зашифрованное хранилище Vault через серверную функцию. */
 export async function saveChannel(formData: FormData) {
   const { me } = await requireStaff()
-  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!SETTINGS_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const rawSettings = String(formData.get('settings') ?? '').trim()
   const type = String(formData.get('type'))
   let accountId = String(formData.get('external_account_id') ?? '').trim()
@@ -90,7 +109,7 @@ export async function saveChannel(formData: FormData) {
 /** Секреты приложений Meta / VK / TikTok — в Vault через серверную функцию */
 export async function saveAppSecret(formData: FormData) {
   const { me } = await requireStaff()
-  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!SETTINGS_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const r = await callEdge('set_app_secret', { name: String(formData.get('name')), value: String(formData.get('value') ?? '') })
   revalidatePath('/channels')
   if (r.error) redirect('/channels?msg=' + encodeURIComponent(r.error))
@@ -136,7 +155,7 @@ export async function addContract(formData: FormData) {
     currency: String(formData.get('currency') ?? 'USD'),
     signed_at: String(formData.get('signed_at')),
   })
-  if (error) throw new Error(error.message)
+  if (error) return fail(error.message)
   revalidatePath(`/clients/${clientId}`)
 }
 
@@ -152,7 +171,7 @@ export async function addPayment(formData: FormData) {
     paid_at: String(formData.get('paid_at')),
     is_first: (count ?? 0) === 0,
   })
-  if (error) throw new Error(error.message)
+  if (error) return fail(error.message)
   revalidatePath(`/clients/${clientId}`)
 }
 
@@ -163,7 +182,7 @@ const PLAN_ROLES = ['owner', 'ceo', 'deputy', 'sales_head']
 
 export async function addSpend(formData: FormData) {
   const { supabase, me } = await requireStaff()
-  if (!MARKETING_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!MARKETING_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const campaignId = String(formData.get('campaign_id') ?? '')
   let channel = String(formData.get('channel_type') ?? '')
   if (campaignId) {
@@ -174,20 +193,20 @@ export async function addSpend(formData: FormData) {
   let cid: string | null = campaignId || null
   if (!cid && newName) {
     const { data, error } = await supabase.from('campaigns').insert({ channel_type: channel, name: newName }).select('id').single()
-    if (error) throw new Error(error.message)
+    if (error) return fail(error.message)
     cid = data.id
   }
   const { error } = await supabase.from('ad_spend').insert({
     campaign_id: cid, channel_type: channel, spend_date: String(formData.get('spend_date')),
     amount: Number(formData.get('amount')), currency: 'USD', source: 'manual', created_by: me.id,
   })
-  if (error) throw new Error(error.message)
+  if (error) return fail(error.message)
   revalidatePath('/reports')
 }
 
 export async function savePlan(formData: FormData) {
   const { supabase, me } = await requireStaff()
-  if (!PLAN_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!PLAN_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const num = (k: string) => (formData.get(k) ? Number(formData.get(k)) : null)
   const { error } = await supabase.from('kpi_plans').upsert({
     manager_id: String(formData.get('manager_id')),
@@ -198,7 +217,7 @@ export async function savePlan(formData: FormData) {
     target_contracts: num('target_contracts'),
     bonus_rules: { per_contract: num('per_contract') ?? 0, plan_bonus: num('plan_bonus') ?? 0 },
   }, { onConflict: 'manager_id,month' })
-  if (error) throw new Error(error.message)
+  if (error) return fail(error.message)
   revalidatePath('/kpi')
 }
 
@@ -212,10 +231,10 @@ export async function markAllRead() {
 
 export async function saveSetting(formData: FormData) {
   const { supabase, me } = await requireStaff()
-  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!SETTINGS_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const key = String(formData.get('key'))
   const allowed = ['company_whatsapp', 'wa_welcome_template', 'sla_reminder_minutes', 'sla_escalation_minutes', 'sla_auto_transfer', 'export_max_rows']
-  if (!allowed.includes(key)) throw new Error('Нельзя менять эту настройку')
+  if (!allowed.includes(key)) return fail('Нельзя менять эту настройку')
   const raw = String(formData.get('value') ?? '').trim()
   const value = /^(\d+|true|false)$/.test(raw) ? JSON.parse(raw) : raw
   await supabase.from('settings').upsert({ key, value, updated_at: new Date().toISOString() })
@@ -225,7 +244,7 @@ export async function saveSetting(formData: FormData) {
 /** Удалить подключённый аккаунт соцсети вместе с токеном (переписка и клиенты остаются) */
 export async function deleteChannel(formData: FormData) {
   const { supabase, me } = await requireStaff()
-  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!SETTINGS_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const { error } = await supabase.rpc('delete_channel', { p_channel: String(formData.get('id')) })
   revalidatePath('/channels')
   redirect('/channels?msg=' + encodeURIComponent(error ? error.message : 'Аккаунт удалён'))
@@ -236,7 +255,7 @@ export async function sendTemplate(formData: FormData) {
   const { supabase } = await requireStaff()
   const conversationId = String(formData.get('conversation_id'))
   const { data: conv } = await supabase.from('conversations').select('client_id').eq('id', conversationId).single()
-  if (!conv) throw new Error('Нет доступа к диалогу')
+  if (!conv) return fail('Нет доступа к диалогу')
   const params = String(formData.get('params') ?? '').split(';').map((x) => x.trim()).filter(Boolean)
   const r = await callEdge('send_template', {
     conversation_id: conversationId, template: String(formData.get('template') ?? ''), lang: String(formData.get('lang') ?? 'ru'), params,
@@ -249,28 +268,28 @@ export async function sendTemplate(formData: FormData) {
 
 export async function saveStage(formData: FormData) {
   const { supabase, me } = await requireStaff()
-  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!SETTINGS_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const { error } = await supabase.from('pipeline_stages').update({
     name_ru: String(formData.get('name_ru')).trim(),
     name_ky: String(formData.get('name_ky')).trim(),
     sort_order: Number(formData.get('sort_order')),
     is_active: formData.get('is_active') === 'on',
   }).eq('id', Number(formData.get('id')))
-  if (error) throw new Error(error.message)
+  if (error) return fail(error.message)
   revalidatePath('/bot')
   revalidatePath('/pipeline')
 }
 
 export async function addStage(formData: FormData) {
   const { supabase, me } = await requireStaff()
-  if (!SETTINGS_ROLES.includes(me.role)) throw new Error('Недостаточно прав')
+  if (!SETTINGS_ROLES.includes(me.role)) return fail('Недостаточно прав')
   const name = String(formData.get('name_ru') ?? '').trim()
   if (!name) return
   const { error } = await supabase.from('pipeline_stages').insert({
     code: `custom_${Date.now()}`, name_ru: name, name_ky: String(formData.get('name_ky') ?? '').trim() || name,
     sort_order: Number(formData.get('sort_order')) || 500, is_extra: formData.get('is_extra') === 'on',
   })
-  if (error) throw new Error(error.message)
+  if (error) return fail(error.message)
   revalidatePath('/bot')
   revalidatePath('/pipeline')
 }

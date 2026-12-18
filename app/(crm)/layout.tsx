@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { ROLE_TITLES, requireStaff, SEES_ALL, SETTINGS_ROLES } from '@/lib/crm/session'
 import { signOut } from './actions'
+import { Suspense } from 'react'
+import { Flash } from './flash'
 import { Live } from './live'
 
 export default async function CrmLayout({ children }: { children: React.ReactNode }) {
@@ -37,7 +39,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
           <form action={signOut}><button className="mt-2 underline">Выйти</button></form>
         </div>
       </aside>
-      <main className="flex-1 p-4 md:p-6">{children}</main>
+      <main className="flex-1 p-4 md:p-6"><Suspense><Flash /></Suspense>{children}</main>
       <Live table="notifications" filter={`user_id=eq.${me.id}`} />
     </div>
   )

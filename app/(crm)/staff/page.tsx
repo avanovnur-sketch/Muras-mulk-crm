@@ -21,7 +21,6 @@ export default async function StaffPage({ searchParams }: { searchParams: Promis
   return (
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold">Сотрудники и права</h1>
-      {err && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{err}</div>}
 
       <form action={createStaff} className="card grid gap-2 md:grid-cols-6">
         <h2 className="font-semibold md:col-span-6">Добавить сотрудника</h2>
