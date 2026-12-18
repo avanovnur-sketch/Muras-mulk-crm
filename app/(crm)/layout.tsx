@@ -39,7 +39,7 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
           <form action={signOut}><button className="mt-2 underline">Выйти</button></form>
         </div>
       </aside>
-      <main className="flex-1 p-4 md:p-6"><Suspense><Flash /></Suspense>{children}</main>
+      <main className="min-w-0 flex-1 p-4 md:p-6"><Suspense><Flash /></Suspense>{children}</main>
       <Live table="notifications" filter={`user_id=eq.${me.id}`} />
     </div>
   )
