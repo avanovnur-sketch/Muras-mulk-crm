@@ -25,10 +25,7 @@ export function Board({ stages, cards }: { stages: Stage[]; cards: Card[] }) {
   }
 
   return (
-    <div
-      className="grid grid-cols-2 gap-1.5 pb-4 md:[grid-template-columns:repeat(var(--cols),minmax(0,1fr))]"
-      style={{ ['--cols' as string]: stages.length }}
-    >
+    <div className="grid grid-cols-1 gap-3 pb-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
       {stages.map((s) => {
         const list = items.filter((c) => c.stageId === s.id)
         return (
@@ -37,23 +34,23 @@ export function Board({ stages, cards }: { stages: Stage[]; cards: Card[] }) {
             onDragOver={(e) => { e.preventDefault(); e.currentTarget.classList.add('ring-2') }}
             onDragLeave={(e) => e.currentTarget.classList.remove('ring-2')}
             onDrop={(e) => { e.preventDefault(); e.currentTarget.classList.remove('ring-2'); drop(e.dataTransfer.getData('text/plain'), s.id) }}
-            className={`min-w-0 rounded-lg p-1.5 ring-brand/40 ${s.extra ? 'bg-stone-200/60' : 'bg-brand-soft'}`}
+            className={`min-w-0 rounded-xl p-2 ring-brand/40 ${s.extra ? 'bg-stone-200/60' : 'bg-brand-soft'}`}
           >
-            <div className="flex items-start justify-between gap-1 px-0.5 pb-1.5 text-xs font-semibold leading-tight">
-              <span className="min-w-0 break-words">{s.name}</span><span className="text-stone-500">{list.length}</span>
+            <div className="flex items-center justify-between gap-2 px-1 pb-2 text-sm font-semibold">
+              <span className="min-w-0 truncate">{s.name}</span><span className="text-stone-500">{list.length}</span>
             </div>
-            <div className="min-h-16 space-y-1.5">
+            <div className="min-h-12 max-h-[60vh] space-y-2 overflow-y-auto">
               {list.slice(0, 100).map((c) => (
                 <div
                   key={c.id}
                   draggable
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', c.id)}
-                  className="cursor-grab rounded-md bg-white p-1.5 text-xs shadow-sm active:cursor-grabbing"
+                  className="cursor-grab rounded-lg bg-white p-2 text-sm shadow-sm active:cursor-grabbing"
                 >
                   <Link href={`/clients/${c.id}`} className="block truncate font-medium hover:underline">{c.name}</Link>
-                  <div className="truncate text-[11px] text-stone-500">{c.phone ?? 'без номера'}</div>
-                  <div className="mt-1 flex flex-wrap items-center justify-between gap-0.5 text-[11px]">
-                    {c.net && <span className="badge truncate px-1 text-[10px] text-white" style={{ background: c.net.color }}>{c.net.title}</span>}
+                  <div className="truncate text-xs text-stone-500">{c.phone ?? 'без номера'}</div>
+                  <div className="mt-1 flex items-center justify-between gap-1 text-xs">
+                    {c.net && <span className="badge text-white" style={{ background: c.net.color }}>{c.net.title}</span>}
                     <span className="truncate text-stone-500">{c.manager ?? '—'}</span>
                   </div>
                   {c.next && <div className="mt-1 text-xs text-amber-700">⏰ {c.next}</div>}
